@@ -1,13 +1,11 @@
 /*
 	This file is part of NODES and is licensed under the terms contained in the COPYING file.
 
-	Copyright (C) 2022-2023 Barcelona Supercomputing Center (BSC)
+	Copyright (C) 2022-2024 Barcelona Supercomputing Center (BSC)
 */
 
 #ifndef TASKITER_GRAPH_HPP
 #define TASKITER_GRAPH_HPP
-
-#define PRINT_TASKITER_GRAPH 1
 
 #include <algorithm>
 #include <chrono>
@@ -16,20 +14,17 @@
 #include <numeric>
 
 #include <boost/graph/adjacency_list.hpp>
-#include <boost/graph/transitive_reduction.hpp>
-#include <boost/variant.hpp>
-
-#ifdef PRINT_TASKITER_GRAPH
 #include <boost/graph/graph_utility.hpp>
 #include <boost/graph/graphviz.hpp>
-#endif
+#include <boost/graph/transitive_reduction.hpp>
+#include <boost/variant.hpp>
 
 #include <nosv.h>
 
 #include "TaskiterNode.hpp"
 #include "common/Containers.hpp"
-#include "common/EnvironmentVariable.hpp"
 #include "common/ErrorHandler.hpp"
+#include "config/ConfigVariable.hpp"
 #include "dependencies/DataAccessType.hpp"
 #include "dependencies/discrete/CPUDependencyData.hpp"
 #include "dependencies/discrete/DataAccess.hpp"
@@ -132,14 +127,15 @@ private:
 
 	bool _processed;
 
-	static EnvironmentVariable<std::string> _graphOptimization;
-	static EnvironmentVariable<bool> _criticalPathTrackingEnabled;
-	static EnvironmentVariable<bool> _printGraph;
-	static EnvironmentVariable<std::string> _tentativeNumaScheduling;
-	static EnvironmentVariable<bool> _communcationPriorityPropagation;
-	static EnvironmentVariable<bool> _smartIS;
-	static EnvironmentVariable<bool> _preferredBinding;
-	static EnvironmentVariable<bool> _granularityTuning;
+	static ConfigVariable<bool> _transitiveReduction;
+	static ConfigVariable<bool> _criticalPathTracking;
+	static ConfigVariable<bool> _printGraph;
+	static ConfigVariable<bool> _numaScheduling;
+	static ConfigVariable<bool> _communcationPriority;
+	static ConfigVariable<bool> _smartIS;
+	static ConfigVariable<bool> _bindTasks;
+	static ConfigVariable<bool> _granularityTuning;
+	static ConfigVariable<std::string> _granularityTuningThreshold;
 
 	// Creates edges from chain to node and inserts them into the graph
 	inline void	createEdges(TaskiterGraphNode node, Container::vector<TaskiterGraphNode> &chain)
@@ -590,7 +586,7 @@ public:
 		std::function<void(TaskMetadata *)> satisfyTask,
 		bool delayedCancellationMode)
 	{
-		if (_preferredBinding.getValue())
+		if (_bindTasks.getValue())
 			task->setAffinity(task->getLastExecutionCore(), NOSV_AFFINITY_LEVEL_CPU, NOSV_AFFINITY_TYPE_PREFERRED);
 
 		applySuccessors(getNodeFromTask(task), crossIterationBoundary, satisfyTask, delayedCancellationMode);
@@ -626,7 +622,7 @@ public:
 
 		if (_smartIS.getValue())
 			applySuccessorsSmartIS(node, crossIterationBoundary, visitor);
-		else if (_preferredBinding.getValue())
+		else if (_bindTasks.getValue())
 			applySuccessorsBinding(node, crossIterationBoundary, visitor);
 		else
 			applySuccessorsStd(node, crossIterationBoundary, visitor);
@@ -725,10 +721,8 @@ public:
 		closeLeftoverReductionChains();
 
 		// Optimize edges. This is done here, as it will affect next steps and the overall closing of the graph
-		if (_graphOptimization.getValue() == "transitive")
+		if (_transitiveReduction.getValue())
 			transitiveReduction();
-		else if (_graphOptimization.getValue() == "basic")
-			basicReduction();
 
 #if PRINT_TASKITER_GRAPH
 		if (_printGraph.getValue()) {
@@ -742,8 +736,8 @@ public:
 		if (_granularityTuning.getValue())
 			granularityTuning();
 
-		if (_tentativeNumaScheduling.getValue() != "none" || _criticalPathTrackingEnabled.getValue() ||
-			_communcationPriorityPropagation.getValue() || _smartIS.getValue()) {
+		if (_numaScheduling.getValue() || _criticalPathTracking.getValue() ||
+			_communcationPriority.getValue() || _smartIS.getValue()) {
 			// Copy the graph for optimization
 			// Iterators pointing to the graph may change when adding attributes, etc.
 			// Operating on a copy will ensure this doesn't become an issue for the delayed optimization.
@@ -751,14 +745,14 @@ public:
 
 			// We'll do the optimization in an offloaded task, but we need to block the existing
 			// taskiter tasks from disappearing while we optimize.
-			const bool willPostProcess = _communcationPriorityPropagation.getValue() || _smartIS.getValue();
+			const bool willPostProcess = _communcationPriority.getValue() || _smartIS.getValue();
 			forEach([willPostProcess, this](TaskMetadata *t) {
 				t->increaseRemovalBlockingCount();
 
 				// Wait also for the post-process actions
 				if (willPostProcess) {
 					t->increaseRemovalBlockingCount();
-					if (_communcationPriorityPropagation.getValue()) {
+					if (_communcationPriority.getValue()) {
 						t->setPriority(INT_MAX);
 						t->applyDelayedChanges();
 					}
@@ -766,17 +760,11 @@ public:
 			});
 
 			spawnLambda([this]() {
-				if (_tentativeNumaScheduling.getValue() == "naive")
-					localityScheduling();
-				else if (_tentativeNumaScheduling.getValue() == "bitset")
-					localitySchedulingBitset();
-				else if (_tentativeNumaScheduling.getValue() == "move_pages_simple")
+				if (_numaScheduling.getValue())
 					localitySchedulingMovePagesSimple();
-				else if (_tentativeNumaScheduling.getValue() == "move_pages")
-					localitySchedulingMovePages();
 
 				// Prioritize tasks in the critical path
-				if (_criticalPathTrackingEnabled.getValue())
+				if (_criticalPathTracking.getValue())
 					prioritizeCriticalPath();
 
 				forEach([](TaskMetadata *t) {
@@ -791,10 +779,10 @@ public:
 
 	void postProcess()
 	{
-		if (_communcationPriorityPropagation.getValue() || _smartIS.getValue()) {
+		if (_communcationPriority.getValue() || _smartIS.getValue()) {
 			spawnLambda([this]() {
 				// Prioritize communcation tasks
-				if (_communcationPriorityPropagation.getValue())
+				if (_communcationPriority.getValue())
 					communicationPriorityPropagation();
 
 				if (_smartIS.getValue())

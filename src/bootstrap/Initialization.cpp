@@ -11,6 +11,8 @@
 #include <nodes/taskwait.h>
 
 #include "common/ErrorHandler.hpp"
+#include "config/ConfigCentral.hpp"
+#include "config/ConfigVariable.hpp"
 #include "dependencies/discrete/DependencySystem.hpp"
 #include "hardware/HardwareInfo.hpp"
 #include "instrument/OVNIInstrumentation.hpp"
@@ -40,6 +42,9 @@ void nanos6_init(void)
 
 	// Set the root of the task stack
 	TaskMetadata::setLastTask(nosv_self());
+
+	// Initialize all runtime options if needed
+	ConfigCentral::initializeOptionsIfNeeded();
 
 	// Gather hardware info
 	HardwareInfo::initialize();

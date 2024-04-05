@@ -1,7 +1,7 @@
 /*
 	This file is part of NODES and is licensed under the terms contained in the COPYING and COPYING.LESSER files.
 
-	Copyright (C) 2021-2023 Barcelona Supercomputing Center (BSC)
+	Copyright (C) 2021-2024 Barcelona Supercomputing Center (BSC)
 */
 
 #ifndef OVNI_INSTRUMENTATION_HPP
@@ -13,7 +13,7 @@
 #include <ovni.h>
 #endif
 
-#include "common/EnvironmentVariable.hpp"
+#include "config/ConfigVariable.hpp"
 
 class Instrument {
 
@@ -50,8 +50,8 @@ public:
 
 	static inline void initializeOvni()
 	{
-		EnvironmentVariable<bool> envvar("NODES_OVNI", false);
-		_enabled = envvar.getValue();
+		ConfigVariable<bool> config("ovni.enabled");
+		_enabled = config.getValue();
 	}
 
 	static inline void enterRegisterAccesses()

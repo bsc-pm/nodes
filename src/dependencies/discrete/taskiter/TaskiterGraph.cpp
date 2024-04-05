@@ -1,7 +1,7 @@
 /*
 	This file is part of NODES and is licensed under the terms contained in the COPYING file.
 
-	Copyright (C) 2022-2023 Barcelona Supercomputing Center (BSC)
+	Copyright (C) 2022-2024 Barcelona Supercomputing Center (BSC)
 */
 
 #include <algorithm>
@@ -20,14 +20,15 @@
 #include "TaskiterGraph.hpp"
 #include "TaskGroupMetadata.hpp"
 
-EnvironmentVariable<std::string> TaskiterGraph::_graphOptimization("NODES_ITER_OPTIMIZE", "basic");
-EnvironmentVariable<bool> TaskiterGraph::_criticalPathTrackingEnabled("NODES_ITER_TRACK_CRITICAL", false);
-EnvironmentVariable<bool> TaskiterGraph::_printGraph("NODES_ITER_PRINT", false);
-EnvironmentVariable<std::string> TaskiterGraph::_tentativeNumaScheduling("NODES_ITER_NUMA", "none");
-EnvironmentVariable<bool> TaskiterGraph::_communcationPriorityPropagation("NODES_ITER_COMM_PRIORITY", false);
-EnvironmentVariable<bool> TaskiterGraph::_smartIS("NODES_ITER_SMART_IS", false);
-EnvironmentVariable<bool> TaskiterGraph::_preferredBinding("NODES_ITER_BIND_LAST_EXECUTION", false);
-EnvironmentVariable<bool> TaskiterGraph::_granularityTuning("NODES_ITER_GRANULARITY_TUNING", false);
+ConfigVariable<bool> TaskiterGraph::_printGraph("taskiter.print_graph");
+ConfigVariable<bool> TaskiterGraph::_transitiveReduction("taskiter.opt.transitive_reduction");
+ConfigVariable<bool> TaskiterGraph::_criticalPathTracking("taskiter.opt.track_critical");
+ConfigVariable<bool> TaskiterGraph::_numaScheduling("taskiter.opt.numa_affinity");
+ConfigVariable<bool> TaskiterGraph::_communcationPriority("taskiter.opt.prioritize_communication");
+ConfigVariable<bool> TaskiterGraph::_smartIS("taskiter.opt.smart_immediate_successor");
+ConfigVariable<bool> TaskiterGraph::_bindTasks("taskiter.opt.bind_last_cpu");
+ConfigVariable<bool> TaskiterGraph::_granularityTuning("taskiter.opt.granularity_tuning");
+ConfigVariable<std::string> TaskiterGraph::_granularityTuningThreshold("taskiter.opt.granularity_tuning_threshold");
 
 //! Args block of spawned lambdas
 struct SpawnedLambdaArgsBlock {

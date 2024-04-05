@@ -4,7 +4,7 @@
 
 ACLOCAL_AMFLAGS = -I m4
 
-AM_CPPFLAGS = -I$(srcdir)/api -I$(top_srcdir)/src -I$(builddir)/src
+AM_CPPFLAGS = -I$(srcdir)/api -I$(top_srcdir)/src -I$(builddir)/src -DINSTALLED_CONFIG_DIR=\"$(datadir)\"
 AM_CXXFLAGS = -I$(srcdir)/api -I$(top_srcdir)/src -I$(builddir)/src
 AM_CFLAGS   = -I$(srcdir)/api -I$(top_srcdir)/src -I$(builddir)/src
 AM_LDFLAGS  = $(PTHREAD_CFLAGS) $(PTHREAD_LIBS) $(nosv_LIBS) $(BOOST_LDFLAGS) $(ovni_LIBS)
@@ -67,6 +67,32 @@ noinst_HEADERS = \
 	src/common/StringSupport.hpp \
 	src/common/TicketSpinLock.hpp \
 	src/common/UserMutex.hpp \
+	src/config/ConfigCentral.hpp \
+	src/config/ConfigParser.hpp \
+	src/config/ConfigSupport.hpp \
+	src/config/ConfigVariable.hpp \
+	src/config/toml.hpp \
+	src/config/toml/color.hpp \
+	src/config/toml/combinator.hpp \
+	src/config/toml/comments.hpp \
+	src/config/toml/datetime.hpp \
+	src/config/toml/exception.hpp \
+	src/config/toml/from.hpp \
+	src/config/toml/get.hpp \
+	src/config/toml/into.hpp \
+	src/config/toml/lexer.hpp \
+	src/config/toml/literal.hpp \
+	src/config/toml/parser.hpp \
+	src/config/toml/region.hpp \
+	src/config/toml/result.hpp \
+	src/config/toml/serializer.hpp \
+	src/config/toml/source_location.hpp \
+	src/config/toml/storage.hpp \
+	src/config/toml/string.hpp \
+	src/config/toml/traits.hpp \
+	src/config/toml/types.hpp \
+	src/config/toml/utility.hpp \
+	src/config/toml/value.hpp \
 	src/dependencies/DataAccessBase.hpp \
 	src/dependencies/DataAccessRegion.hpp \
 	src/dependencies/DataAccessType.hpp \
@@ -113,6 +139,9 @@ common_sources = \
 	src/bootstrap/Initialization.cpp \
 	src/common/ErrorHandler.cpp \
 	src/common/SpinLock.cpp \
+	src/config/ConfigCentral.cpp \
+	src/config/ConfigParser.cpp \
+	src/config/ConfigVariable.cpp \
 	src/dependencies/DataTrackingSupport.cpp \
 	src/dependencies/discrete/CPUDependencyData.cpp \
 	src/dependencies/discrete/CommutativeSemaphore.cpp \
@@ -183,6 +212,11 @@ libnodes_main_wrapper_la_LDFLAGS = -static
 nodes-main-wrapper.o: libnodes-main-wrapper.la
 	$(AM_V_LD)$(LD) -r --whole-archive $(top_builddir)/.libs/libnodes-main-wrapper.a -o nodes-main-wrapper.o
 
+#
+# Config file
+#
+
+data_DATA = nodes.toml
 
 #
 # Multidimensional API
@@ -210,6 +244,7 @@ SUPPORTED_MULTIDIMENSIONAL_REGION_API_TYPES = read write readwrite weak_read wea
 
 
 EXTRA_DIST = \
+	nodes.toml \
 	scripts/common.sh \
 	scripts/generate_multidim_functions_for_linear_regions.sh \
 	scripts/generate_regions_prototypes.sh \
