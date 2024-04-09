@@ -581,16 +581,12 @@ namespace DataAccessRegistration {
 			taskiter->increaseWakeUpCount(taskiter->getUnroll() - 1);
 			// Create an implicit control task
 			TaskMetadata *controlTask = taskiter->generateControlTask();
-			graph.process();
-			graph.setTaskDegree(controlTask);
-			graph.postProcess();
+			// Use this after setting control
+			graph.setLastControlTask(controlTask);
 			// Here the control task should have been scheduled already
-		} else {
-			// May need to add an extra task?
-			graph.process();
-			graph.setTaskDegree(nullptr);
-			graph.postProcess();
 		}
+
+		graph.markAsProcessable();
 	}
 
 	void handleExitTaskwait(TaskMetadata *task)

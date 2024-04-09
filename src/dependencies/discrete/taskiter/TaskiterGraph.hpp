@@ -21,6 +21,7 @@
 
 #include <nosv.h>
 
+#include "TaskiterDelegationQueue.hpp"
 #include "TaskiterNode.hpp"
 #include "common/Containers.hpp"
 #include "common/ErrorHandler.hpp"
@@ -113,14 +114,18 @@ public:
 		graph_t;
 
 	typedef graph_t::vertex_descriptor graph_vertex_t;
+	typedef TaskiterDelegationQueue::DelegationRequestType DRT;
 
 private:
 	size_t _currentUnroll;
+	size_t _numTasks;
 	Container::vector<Container::vector<TaskiterNode *>> _tasks;
 	Container::vector<TaskiterNode *> _controlTasks;
 	Container::vector<TaskiterNode *> _reductions;
 	Container::vector<TaskiterGraphEdge> _edges;
 	Container::unordered_map<access_address_t, TaskiterGraphAccessChain> _bottomMap;
+	TaskiterDelegationQueue _delegationQueue;
+	TaskMetadata *_lastControlTask;
 
 	graph_t _graph;
 	graph_t _graphCpy;
@@ -572,10 +577,263 @@ private:
 		bool fromUserCode = false
 	);
 
+	// For all tasks, determine the number of prececessors they have. Block the ones with > 0,
+	// and schedule the rest
+	inline void setTaskDegree()
+	{
+		// First, increase predecessors for every task
+		forEach([](TaskMetadata *t) {
+			if (t->getGroup())
+				t->getGroup()->increasePredecessors();
+			else
+				t->increasePredecessors();
+		});
+
+		VisitorSetDegree visitor;
+		VisitorSetDegreeCrossGroup crossIterationVisitor;
+
+		// Close the leftover reduction chains
+		// closeLeftoverReductionChains();
+
+		// Now, increment for each edge
+		graph_t::edge_iterator ei, eend;
+		boost::property_map<graph_t, boost::edge_name_t>::type edgemap = boost::get(boost::edge_name_t(), _graph);
+		boost::property_map<graph_t, boost::vertex_name_t>::type nodemap = boost::get(boost::vertex_name_t(), _graph);
+
+		for (boost::tie(ei, eend) = boost::edges(_graph); ei != eend; ++ei) {
+			graph_t::edge_descriptor e = *ei;
+			graph_vertex_t to = boost::target(e, _graph);
+			TaskiterGraphNode node = boost::get(nodemap, to);
+			bool crossIterationBoundary = boost::get(edgemap, e);
+
+			if (!crossIterationBoundary)
+				node->apply(visitor);
+			else
+				node->apply(crossIterationVisitor);
+		}
+
+		if (_lastControlTask == nullptr) {
+			// Close the dependency loop normally
+			closeDependencyLoop();
+		} else {
+			// Insert a control dependency
+			closeLoopWithControl(_lastControlTask);
+		}
+
+		EdgeProperty prop(true);
+		// Now, incorporate delayed edges for closing reductions
+		for (TaskiterGraphEdge &edge : _edges) {
+			if (edge._from != edge._to) {
+				boost::add_edge(edge._from->getVertex(), edge._to->getVertex(), prop, _graph);
+				edge._to->apply(crossIterationVisitor);
+			}
+		}
+
+		_edges.clear();
+
+		if (_printGraph.getValue()) {
+			std::ofstream dot("g.dot");
+			boost::write_graphviz(dot, _graph);
+		}
+
+		// Now, decrease predecessors for every task
+		forEach([](TaskMetadata *t) {
+			if (t->getGroup())
+				t = t->getGroup();
+
+			if (t->decreasePredecessors()) {
+				if (int err = nosv_submit(t->getTaskHandle(), NOSV_SUBMIT_UNLOCKED))
+					ErrorHandler::fail("nosv_submit failed: ", nosv_get_error_string(err));
+			}
+		});
+
+		// And for control tasks
+		int first = 1;
+		for (TaskiterNode *node : _controlTasks) {
+			TaskMetadata *t = node->getTask();
+			if (t->decreasePredecessors(t->getOriginalPrecessorCount() + first)) {
+				if (int err = nosv_submit(t->getTaskHandle(), NOSV_SUBMIT_UNLOCKED))
+					ErrorHandler::fail("nosv_submit failed: ", nosv_get_error_string(err));
+			}
+			first = 0;
+		}
+	}
+
+	// Process the taskiter to optimize away redundant edges
+	// this passes through a process called "transitive reduction", which derives
+	// the minimal graph which still mantains all the dependencies of the original one
+	inline void process()
+	{
+		// Close leftover reduction chains
+		closeLeftoverReductionChains();
+
+		// Optimize edges. This is done here, as it will affect next steps and the overall closing of the graph
+		if (_transitiveReduction.getValue())
+			transitiveReduction();
+
+		if (_printGraph.getValue()) {
+			std::ofstream dot("before.dot");
+			boost::write_graphviz(dot, _graph);
+		}
+
+		// Then, perform granularity tuning. This step also alters the number of vertices and edges, so it has to be done
+		// before the rest of optimizations
+		if (_granularityTuning.getValue())
+			granularityTuning();
+
+		if (_numaScheduling.getValue() || _criticalPathTracking.getValue() ||
+			_communcationPriority.getValue() || _smartIS.getValue()) {
+			// Copy the graph for optimization
+			// Iterators pointing to the graph may change when adding attributes, etc.
+			// Operating on a copy will ensure this doesn't become an issue for the delayed optimization.
+			_graphCpy = _graph;
+
+			// We'll do the optimization in an offloaded task, but we need to block the existing
+			// taskiter tasks from disappearing while we optimize.
+			const bool willPostProcess = _communcationPriority.getValue() || _smartIS.getValue();
+			forEach([willPostProcess, this](TaskMetadata *t) {
+				t->increaseRemovalBlockingCount();
+
+				// Wait also for the post-process actions
+				if (willPostProcess) {
+					t->increaseRemovalBlockingCount();
+					if (_communcationPriority.getValue()) {
+						t->setPriority(INT_MAX);
+						t->applyDelayedChanges();
+					}
+				}
+			});
+
+			spawnLambda([this]() {
+				if (_numaScheduling.getValue())
+					localitySchedulingMovePagesSimple();
+
+				// Prioritize tasks in the critical path
+				if (_criticalPathTracking.getValue())
+					prioritizeCriticalPath();
+
+				forEach([](TaskMetadata *t) {
+					if (t->decreaseRemovalBlockingCount())
+						TaskFinalization::disposeTask(t);
+				});
+			}, []() {}, "Taskiter processing", true);
+		}
+
+		_processed = true;
+	}
+
+	inline void postProcess()
+	{
+		if (_communcationPriority.getValue() || _smartIS.getValue()) {
+			spawnLambda([this]() {
+				// Prioritize communcation tasks
+				if (_communcationPriority.getValue())
+					communicationPriorityPropagation();
+
+				if (_smartIS.getValue())
+					immediateSuccessorProcess();
+
+				forEach([](TaskMetadata *t) {
+					if (t->decreaseRemovalBlockingCount())
+						TaskFinalization::disposeTask(t);
+				});
+			}, []() {}, "Taskiter post-processing", true);
+		}
+	}
+
+	friend class TaskiterDelegationQueue;
+
+	inline void performUnrollInsert(TaskMetadata *controlTask)
+	{
+		insertControlTask(controlTask, false);
+
+		_tasks.emplace_back();
+		_currentUnroll++;
+	}
+
+	inline void performTaskRegistration(TaskMetadata *task)
+	{
+		TaskiterNode *node = getNodeFromTask(task);
+
+		_tasks[_currentUnroll].push_back(node);
+
+		VertexProperty prop(node);
+		graph_vertex_t vertex = boost::add_vertex(prop, _graph);
+		node->setVertex(vertex);
+	}
+
+	// Adds an access to the graph, creating the relevant vertices between tasks
+	// This function contains the "meat" of solving dependencies
+	inline void performTaskAccessRegistration(TaskMetadata *task, DataAccess *access)
+	{
+		TaskiterNode *node = getNodeFromTask(task);
+		const access_address_t address = access->getAccessRegion().getStartAddress();
+		const DataAccessType type = access->getType();
+
+		// Ignore taskloop sources
+		if (task->isTaskloopSource())
+			return;
+
+		// Find the existing access chain or create a new one and return it
+		TaskiterGraphAccessChain &chain = _bottomMap[address];
+
+		// Maybe we can stick with only the "set", would significantly ease up everything
+
+		// We model dependencies similarly to some OpenMP runtimes, which have a simplistic view of the "last task set"
+		// Note that this causes a O(n^2) dependency order when following a set of ins with a set of concurrents
+		if (type == READ_ACCESS_TYPE || type == CONCURRENT_ACCESS_TYPE) {
+			if (chain._reductionInfo) {
+				closeReductionChain(chain);
+				// Close the reduction
+			}
+
+			if (type != chain._lastChainType) {
+				swapChains(chain);
+				chain._lastChainType = type;
+			}
+
+			addTaskToChain(node, chain);
+			createEdges(node, *(chain._prevChain));
+		} else if (type == WRITE_ACCESS_TYPE || type == READWRITE_ACCESS_TYPE || type == COMMUTATIVE_ACCESS_TYPE) {
+			if (chain._reductionInfo) {
+				closeReductionChain(chain);
+				// Close the reduction
+			}
+
+			swapChains(chain);
+			chain._lastChainType = WRITE_ACCESS_TYPE;
+
+			// TODO: Handle commutative well
+			if (!chain._prevChain->empty()) {
+				createEdges(node, *(chain._prevChain));
+			}
+
+			addTaskToChain(node, chain);
+		} else if (type == REDUCTION_ACCESS_TYPE) {
+			ReductionInfo *reductionInfo = access->getReductionInfo();
+			assert(reductionInfo != nullptr);
+
+			TaskiterNode *reductionNode = (TaskiterNode *)((TaskiterReductionInfo *) reductionInfo);
+
+			chain._reductionChain.push_back(node);
+			if (chain._reductionInfo == nullptr) {
+				chain._reductionInfo = reductionNode;
+				_reductions.push_back(reductionNode);
+				const graph_vertex_t reductionVertex = boost::add_vertex(VertexProperty(reductionNode), _graph);
+				reductionNode->setVertex(reductionVertex);
+			}
+
+			assert(chain._reductionInfo == reductionNode);
+		}
+	}
+
 public:
 	TaskiterGraph() :
 		_currentUnroll(0),
-		_processed(false)
+		_numTasks(0),
+		_processed(false),
+		_delegationQueue(this),
+		_lastControlTask(nullptr)
 	{
 		_tasks.emplace_back();
 	}
@@ -628,172 +886,14 @@ public:
 			applySuccessorsStd(node, crossIterationBoundary, visitor);
 	}
 
-	// For all tasks, determine the number of prececessors they have. Block the ones with > 0,
-	// and schedule the rest
-	void setTaskDegree(TaskMetadata *controlTask)
+	inline void setLastControlTask(TaskMetadata *controlTask)
 	{
-		// First, increase predecessors for every task
-		forEach([](TaskMetadata *t) {
-			if (t->getGroup())
-				t->getGroup()->increasePredecessors();
-			else
-				t->increasePredecessors();
-		});
-
-		VisitorSetDegree visitor;
-		VisitorSetDegreeCrossGroup crossIterationVisitor;
-
-		// Close the leftover reduction chains
-		// closeLeftoverReductionChains();
-
-		// Now, increment for each edge
-		graph_t::edge_iterator ei, eend;
-		boost::property_map<graph_t, boost::edge_name_t>::type edgemap = boost::get(boost::edge_name_t(), _graph);
-		boost::property_map<graph_t, boost::vertex_name_t>::type nodemap = boost::get(boost::vertex_name_t(), _graph);
-
-		for (boost::tie(ei, eend) = boost::edges(_graph); ei != eend; ++ei) {
-			graph_t::edge_descriptor e = *ei;
-			graph_vertex_t to = boost::target(e, _graph);
-			TaskiterGraphNode node = boost::get(nodemap, to);
-			bool crossIterationBoundary = boost::get(edgemap, e);
-
-			if (!crossIterationBoundary)
-				node->apply(visitor);
-			else
-				node->apply(crossIterationVisitor);
-		}
-
-		if (controlTask == nullptr) {
-			// Close the dependency loop normally
-			closeDependencyLoop();
-		} else {
-			// Insert a control dependency
-			closeLoopWithControl(controlTask);
-		}
-
-		EdgeProperty prop(true);
-		// Now, incorporate delayed edges for closing reductions
-		for (TaskiterGraphEdge &edge : _edges) {
-			if (edge._from != edge._to) {
-				boost::add_edge(edge._from->getVertex(), edge._to->getVertex(), prop, _graph);
-				edge._to->apply(crossIterationVisitor);
-			}
-		}
-
-		_edges.clear();
-
-#if PRINT_TASKITER_GRAPH
-		if (_printGraph.getValue()) {
-			std::ofstream dot("g.dot");
-			boost::write_graphviz(dot, _graph);
-		}
-#endif
-
-		// Now, decrease predecessors for every task
-		forEach([](TaskMetadata *t) {
-			if (t->getGroup())
-				t = t->getGroup();
-
-			if (t->decreasePredecessors()) {
-				if (int err = nosv_submit(t->getTaskHandle(), NOSV_SUBMIT_UNLOCKED))
-					ErrorHandler::fail("nosv_submit failed: ", nosv_get_error_string(err));
-			}
-		});
-
-		// And for control tasks
-		int first = 1;
-		for (TaskiterNode *node : _controlTasks) {
-			TaskMetadata *t = node->getTask();
-			if (t->decreasePredecessors(t->getOriginalPrecessorCount() + first)) {
-				if (int err = nosv_submit(t->getTaskHandle(), NOSV_SUBMIT_UNLOCKED))
-					ErrorHandler::fail("nosv_submit failed: ", nosv_get_error_string(err));
-			}
-			first = 0;
-		}
+		_lastControlTask = controlTask;
 	}
 
-	// Process the taskiter to optimize away redundant edges
-	// this passes through a process called "transitive reduction", which derives
-	// the minimal graph which still mantains all the dependencies of the original one
-	void process()
+	inline void markAsProcessable()
 	{
-		// Close leftover reduction chains
-		closeLeftoverReductionChains();
-
-		// Optimize edges. This is done here, as it will affect next steps and the overall closing of the graph
-		if (_transitiveReduction.getValue())
-			transitiveReduction();
-
-#if PRINT_TASKITER_GRAPH
-		if (_printGraph.getValue()) {
-			std::ofstream dot("before.dot");
-			boost::write_graphviz(dot, _graph);
-		}
-#endif
-
-		// Then, perform granularity tuning. This step also alters the number of vertices and edges, so it has to be done
-		// before the rest of optimizations
-		if (_granularityTuning.getValue())
-			granularityTuning();
-
-		if (_numaScheduling.getValue() || _criticalPathTracking.getValue() ||
-			_communcationPriority.getValue() || _smartIS.getValue()) {
-			// Copy the graph for optimization
-			// Iterators pointing to the graph may change when adding attributes, etc.
-			// Operating on a copy will ensure this doesn't become an issue for the delayed optimization.
-			_graphCpy = _graph;
-
-			// We'll do the optimization in an offloaded task, but we need to block the existing
-			// taskiter tasks from disappearing while we optimize.
-			const bool willPostProcess = _communcationPriority.getValue() || _smartIS.getValue();
-			forEach([willPostProcess, this](TaskMetadata *t) {
-				t->increaseRemovalBlockingCount();
-
-				// Wait also for the post-process actions
-				if (willPostProcess) {
-					t->increaseRemovalBlockingCount();
-					if (_communcationPriority.getValue()) {
-						t->setPriority(INT_MAX);
-						t->applyDelayedChanges();
-					}
-				}
-			});
-
-			spawnLambda([this]() {
-				if (_numaScheduling.getValue())
-					localitySchedulingMovePagesSimple();
-
-				// Prioritize tasks in the critical path
-				if (_criticalPathTracking.getValue())
-					prioritizeCriticalPath();
-
-				forEach([](TaskMetadata *t) {
-					if (t->decreaseRemovalBlockingCount())
-						TaskFinalization::disposeTask(t);
-				});
-			}, []() {}, "Taskiter processing", true);
-		}
-
-		_processed = true;
-	}
-
-	void postProcess()
-	{
-		if (_communcationPriority.getValue() || _smartIS.getValue()) {
-			spawnLambda([this]() {
-				// Prioritize communcation tasks
-				if (_communcationPriority.getValue())
-					communicationPriorityPropagation();
-
-				if (_smartIS.getValue())
-					immediateSuccessorProcess();
-
-				forEach([](TaskMetadata *t) {
-					if (t->decreaseRemovalBlockingCount())
-						TaskFinalization::disposeTask(t);
-				});
-			}, []() {}, "Taskiter post-processing", true);
-		}
+		_delegationQueue.enqueueRequest(DRT::DelegationRequestProcess, nullptr, nullptr);
 	}
 
 	inline bool isProcessed() const
@@ -801,90 +901,23 @@ public:
 		return _processed;
 	}
 
+	inline void addTaskAccess(TaskMetadata *task, DataAccess *access)
+	{
+		_delegationQueue.enqueueRequest(DRT::DelegationRequestAddAccess, task, access);
+	}
+
 	// Add a task to the graph as a vertex
 	void addTask(TaskMetadata *task)
 	{
-		TaskiterNode *node = getNodeFromTask(task);
-
-		_tasks[_currentUnroll].push_back(node);
-
-		VertexProperty prop(node);
-		graph_vertex_t vertex = boost::add_vertex(prop, _graph);
-		node->setVertex(vertex);
-	}
-
-	// Adds an access to the graph, creating the relevant vertices between tasks
-	// This function contains the "meat" of solving dependencies
-	void addTaskAccess(TaskMetadata *task, DataAccess *access)
-	{
-		TaskiterNode *node = getNodeFromTask(task);
-		const access_address_t address = access->getAccessRegion().getStartAddress();
-		const DataAccessType type = access->getType();
-
-		// Ignore taskloop sources
-		if (task->isTaskloopSource())
-			return;
-
-		// Find the existing access chain or create a new one and return it
-		TaskiterGraphAccessChain &chain = _bottomMap.emplace(std::piecewise_construct, std::forward_as_tuple(address), std::forward_as_tuple()).first->second;
-
-		// Maybe we can stick with only the "set", would significantly ease up everything
-
-		// We model dependencies similarly to some OpenMP runtimes, which have a simplistic view of the "last task set"
-		// Note that this causes a O(n^2) dependency order when following a set of ins with a set of concurrents
-		if (type == READ_ACCESS_TYPE || type == CONCURRENT_ACCESS_TYPE) {
-			if (chain._reductionInfo) {
-				closeReductionChain(chain);
-				// Close the reduction
-			}
-
-			if (type != chain._lastChainType) {
-				swapChains(chain);
-				chain._lastChainType = type;
-			}
-
-			addTaskToChain(node, chain);
-			createEdges(node, *(chain._prevChain));
-		} else if (type == WRITE_ACCESS_TYPE || type == READWRITE_ACCESS_TYPE || type == COMMUTATIVE_ACCESS_TYPE) {
-			if (chain._reductionInfo) {
-				closeReductionChain(chain);
-				// Close the reduction
-			}
-
-			swapChains(chain);
-			chain._lastChainType = WRITE_ACCESS_TYPE;
-
-			// TODO: Handle commutative well
-			if (!chain._prevChain->empty()) {
-				createEdges(node, *(chain._prevChain));
-			}
-
-			addTaskToChain(node, chain);
-		} else if (type == REDUCTION_ACCESS_TYPE) {
-			ReductionInfo *reductionInfo = access->getReductionInfo();
-			assert(reductionInfo != nullptr);
-
-			TaskiterNode *reductionNode = (TaskiterNode *)((TaskiterReductionInfo *) reductionInfo);
-
-			chain._reductionChain.push_back(node);
-			if (chain._reductionInfo == nullptr) {
-				chain._reductionInfo = reductionNode;
-				_reductions.push_back(reductionNode);
-				const graph_vertex_t reductionVertex = boost::add_vertex(VertexProperty(reductionNode), _graph);
-				reductionNode->setVertex(reductionVertex);
-			}
-
-			assert(chain._reductionInfo == reductionNode);
-		}
+		_delegationQueue.enqueueRequest(DRT::DelegationRequestAddTask, task, nullptr);
+		// We must keep count, since the parent will need to know how many tasks were created in order
+		// to change its pending wakeup counter
+		_numTasks++;
 	}
 
 	inline size_t getNumTasks() const
 	{
-		size_t tasks = 0;
-		for (Container::vector<TaskiterNode *> const &taskList : _tasks)
-			tasks += taskList.size();
-
-		return tasks;
+		return _numTasks;
 	}
 
 	// Do something for each task in the graph
@@ -904,10 +937,7 @@ public:
 	// This happens in unrolled taskiter while loops, which have intermediate control tasks
 	inline void insertControlInUnrolledLoop(TaskMetadata *controlTask)
 	{
-		insertControlTask(controlTask, false);
-
-		_tasks.emplace_back();
-		_currentUnroll++;
+		_delegationQueue.enqueueRequest(DRT::DelegationRequestUnroll, controlTask, nullptr);
 	}
 };
 

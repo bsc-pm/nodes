@@ -115,6 +115,7 @@ noinst_HEADERS = \
 	src/dependencies/discrete/TaskiterReductionInfo.hpp \
 	src/dependencies/discrete/devices/HostReductionStorage.hpp \
 	src/dependencies/discrete/taskiter/TaskGroupMetadata.hpp \
+	src/dependencies/discrete/taskiter/TaskiterDelegationQueue.hpp \
 	src/dependencies/discrete/taskiter/TaskiterGraph.hpp \
 	src/dependencies/discrete/taskiter/TaskiterNode.hpp \
 	src/hardware/HardwareInfo.hpp \
@@ -152,6 +153,7 @@ common_sources = \
 	src/dependencies/discrete/ReleaseDirective.cpp \
 	src/dependencies/discrete/devices/HostReductionStorage.cpp \
 	src/dependencies/discrete/taskiter/TaskGroupMetadata.cpp \
+	src/dependencies/discrete/taskiter/TaskiterDelegationQueue.cpp \
 	src/dependencies/discrete/taskiter/TaskiterGraph.cpp \
 	src/hardware/HardwareInfo.cpp \
 	src/system/DebugAPI.cpp \

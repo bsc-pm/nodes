@@ -212,6 +212,7 @@ void TaskFinalization::disposeTask(TaskMetadata *task)
 		}
 
 		if (taskMetadata->isSpawned()) {
+			assert(SpawnFunction::_pendingSpawnedFunctions > 0);
 			SpawnFunction::_pendingSpawnedFunctions--;
 		}
 
