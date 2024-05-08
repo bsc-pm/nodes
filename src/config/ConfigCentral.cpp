@@ -17,6 +17,7 @@ ConfigCentral::ConfigCentral() :
 	// Taskiter
 	registerOption<integer_t>("taskiter.delegated_queue_size", 256);
 	registerOption<bool_t>("taskiter.print_graph", false);
+	registerOption<bool_t>("taskiter.opt.edge_deduplication", false);
 	registerOption<bool_t>("taskiter.opt.transitive_reduction", false);
 	registerOption<bool_t>("taskiter.opt.track_critical", false);
 	registerOption<bool_t>("taskiter.opt.numa_affinity", false);
@@ -25,6 +26,10 @@ ConfigCentral::ConfigCentral() :
 	registerOption<bool_t>("taskiter.opt.bind_last_cpu", false);
 	registerOption<bool_t>("taskiter.opt.granularity_tuning", false);
 	registerOption<string_t>("taskiter.opt.granularity_tuning_threshold", "1ms");
+	registerOption<bool_t>("taskiter.offload_registration", true);
+
+	// General Runtime
+	registerOption<bool_t>("runtime.enable_internal_tasking", true);
 
 	// Instrumentation
 	registerOption<bool_t>("ovni.enabled", false);

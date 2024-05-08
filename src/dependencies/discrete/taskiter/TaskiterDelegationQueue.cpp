@@ -7,31 +7,57 @@
 #include <nodes/blocking.h>
 
 #include "DataAccessRegistration.hpp"
+#include "instrument/OVNIInstrumentation.hpp"
 #include "TaskiterDelegationQueue.hpp"
 #include "TaskiterGraph.hpp"
+
+// UN OFFLOADING SERVICE PER NUMA DOMAIN
+
+ConfigVariable<bool> TaskiterDelegationQueue::_offloadRegistration("taskiter.offload_registration");
+
+bool TaskiterDelegationQueue::processOneRequest(DelegationRequest &req)
+{
+	switch(req._type) {
+		case DelegationRequestAddAccess:
+			assert(req._task != nullptr);
+			assert(req._access != nullptr);
+			Instrument::enterTaskiterRegisterAccess();
+			_parent->performTaskAccessRegistration(req._task, req._access);
+			Instrument::exitTaskiterRegisterAccess();
+			break;
+		case DelegationRequestAddTask:
+			assert(req._task != nullptr);
+			Instrument::enterTaskiterRegisterTask();
+			_parent->performTaskRegistration(req._task);
+			Instrument::exitTaskiterRegisterTask();
+			break;
+		case DelegationRequestUnroll:
+			assert(req._task != nullptr);
+			_parent->performUnrollInsert(req._task);
+			break;
+		case DelegationRequestProcess:
+			Instrument::enterTaskiterOptimize();
+			_parent->process();
+			Instrument::exitTaskiterOptimize();
+			Instrument::enterTaskiterTransform();
+			_parent->setTaskDegree();
+			Instrument::exitTaskiterTransform();
+			Instrument::enterTaskiterOptimize();
+			_parent->postProcess();
+			Instrument::exitTaskiterOptimize();
+			return false;
+	}
+
+	return true;
+}
 
 bool TaskiterDelegationQueue::processOutstandingRequests()
 {
 	DelegationRequest req;
 
 	while (_queue.pop(req)) {
-		switch(req._type) {
-			case DelegationRequestAddAccess:
-				assert(req._task != nullptr);
-				assert(req._access != nullptr);
-				_parent->performTaskAccessRegistration(req._task, req._access);
-				break;
-			case DelegationRequestAddTask:
-				assert(req._task != nullptr);
-				_parent->performTaskRegistration(req._task);
-				break;
-			case DelegationRequestUnroll:
-				assert(req._task != nullptr);
-				_parent->performUnrollInsert(req._task);
-				break;
-			case DelegationRequestProcess:
-				return false;
-		}
+		if (!processOneRequest(req))
+			return false;
 	}
 
 	return true;
@@ -45,17 +71,15 @@ bool TaskiterDelegationQueue::pollingService()
 }
 
 TaskiterDelegationQueue::TaskiterDelegationQueue(TaskiterGraph *parent) :
-	_queue(1024),
+	_queue(65536),
 	_parent(parent)
 {
 	// Spawn a polling task to process requests
-	parent->spawnLambda([this]() {
-		while (pollingService()) {
-			nanos6_wait_for(100);
-		}
-
-		_parent->process();
-		_parent->setTaskDegree();
-		_parent->postProcess();
-	}, [](){}, "Taskiter Offload", true);
+	if (_offloadRegistration.getValue()) {
+		parent->spawnLambda([this]() {
+			while (pollingService()) {
+				nanos6_wait_for(100);
+			}
+		}, [](){}, "Taskiter Offload", true);
+	}
 }

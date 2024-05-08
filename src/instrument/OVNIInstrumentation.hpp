@@ -134,6 +134,46 @@ public:
 		emitOvniEvent("DP]");
 	}
 
+	static inline void enterTaskiterRegisterAccess()
+	{
+		emitOvniEvent("DEr");
+	}
+
+	static inline void exitTaskiterRegisterAccess()
+	{
+		emitOvniEvent("DER");
+	}
+
+	static inline void enterTaskiterRegisterTask()
+	{
+		emitOvniEvent("DEt");
+	}
+
+	static inline void exitTaskiterRegisterTask()
+	{
+		emitOvniEvent("DET");
+	}
+
+	static inline void enterTaskiterOptimize()
+	{
+		emitOvniEvent("DEp");
+	}
+
+	static inline void exitTaskiterOptimize()
+	{
+		emitOvniEvent("DEP");
+	}
+
+	static inline void enterTaskiterTransform()
+	{
+		emitOvniEvent("DEs");
+	}
+
+	static inline void exitTaskiterTransform()
+	{
+		emitOvniEvent("DES");
+	}
+
 };
 
 #endif // OVNI_INSTRUMENTATION_HPP

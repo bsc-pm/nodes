@@ -21,6 +21,7 @@
 #include "TaskGroupMetadata.hpp"
 
 ConfigVariable<bool> TaskiterGraph::_printGraph("taskiter.print_graph");
+ConfigVariable<bool> TaskiterGraph::_edgeDeduplication("taskiter.opt.transitive_reduction");
 ConfigVariable<bool> TaskiterGraph::_transitiveReduction("taskiter.opt.transitive_reduction");
 ConfigVariable<bool> TaskiterGraph::_criticalPathTracking("taskiter.opt.track_critical");
 ConfigVariable<bool> TaskiterGraph::_numaScheduling("taskiter.opt.numa_affinity");

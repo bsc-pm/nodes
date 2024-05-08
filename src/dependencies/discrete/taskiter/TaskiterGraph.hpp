@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <chrono>
 #include <iostream>
+#include <iterator>
 #include <memory>
 #include <numeric>
 
@@ -34,6 +35,7 @@
 #include "dependencies/discrete/taskiter/TaskGroupMetadata.hpp"
 #include "system/SpawnFunction.hpp"
 #include "system/TaskFinalization.hpp"
+#include "system/TaskingAPI.hpp"
 #include "tasks/TaskiterChildMetadata.hpp"
 #include "tasks/TaskiterChildLoopMetadata.hpp"
 #include "tasks/TaskMetadata.hpp"
@@ -127,11 +129,14 @@ private:
 	TaskiterDelegationQueue _delegationQueue;
 	TaskMetadata *_lastControlTask;
 
+	static const size_t _parallelChunkSize = 32768;
+
 	graph_t _graph;
 	graph_t _graphCpy;
 
 	bool _processed;
 
+	static ConfigVariable<bool> _edgeDeduplication;
 	static ConfigVariable<bool> _transitiveReduction;
 	static ConfigVariable<bool> _criticalPathTracking;
 	static ConfigVariable<bool> _printGraph;
@@ -146,6 +151,7 @@ private:
 	inline void	createEdges(TaskiterGraphNode node, Container::vector<TaskiterGraphNode> &chain)
 	{
 		EdgeProperty props(false);
+		graph_t::out_edge_iterator ei, eend;
 
 		for (TaskiterGraphNode t : chain) {
 			boost::add_edge(t->getVertex(), node->getVertex(), props, _graph);
@@ -582,7 +588,7 @@ private:
 	inline void setTaskDegree()
 	{
 		// First, increase predecessors for every task
-		forEach([](TaskMetadata *t) {
+		forEachParallel([](TaskMetadata *t) {
 			if (t->getGroup())
 				t->getGroup()->increasePredecessors();
 			else
@@ -596,21 +602,31 @@ private:
 		// closeLeftoverReductionChains();
 
 		// Now, increment for each edge
-		graph_t::edge_iterator ei, eend;
-		boost::property_map<graph_t, boost::edge_name_t>::type edgemap = boost::get(boost::edge_name_t(), _graph);
-		boost::property_map<graph_t, boost::vertex_name_t>::type nodemap = boost::get(boost::vertex_name_t(), _graph);
+		size_t totalNumEdges = boost::num_edges(_graph);
 
-		for (boost::tie(ei, eend) = boost::edges(_graph); ei != eend; ++ei) {
-			graph_t::edge_descriptor e = *ei;
-			graph_vertex_t to = boost::target(e, _graph);
-			TaskiterGraphNode node = boost::get(nodemap, to);
-			bool crossIterationBoundary = boost::get(edgemap, e);
+		TaskingAPI::taskLoop(0, totalNumEdges, _parallelChunkSize, [this, visitor, crossIterationVisitor] (size_t i_start, size_t i_end) {
+			graph_t::edge_iterator ei, eend;
+			boost::property_map<graph_t, boost::edge_name_t>::type edgemap = boost::get(boost::edge_name_t(), _graph);
+			boost::property_map<graph_t, boost::vertex_name_t>::type nodemap = boost::get(boost::vertex_name_t(), _graph);
 
-			if (!crossIterationBoundary)
-				node->apply(visitor);
-			else
-				node->apply(crossIterationVisitor);
-		}
+			boost::tie(ei, eend) = boost::edges(_graph);
+			std::advance(ei, i_start);
+			for (size_t i = i_start; i < i_end; ++i) {
+				graph_t::edge_descriptor e = *ei;
+				graph_vertex_t to = boost::target(e, _graph);
+				TaskiterGraphNode node = boost::get(nodemap, to);
+				bool crossIterationBoundary = boost::get(edgemap, e);
+
+				if (!crossIterationBoundary)
+					node->apply(visitor);
+				else
+					node->apply(crossIterationVisitor);
+
+				ei++;
+			}
+		}, [](){}, false);
+
+		TaskingAPI::taskWait();
 
 		if (_lastControlTask == nullptr) {
 			// Close the dependency loop normally
@@ -637,7 +653,7 @@ private:
 		}
 
 		// Now, decrease predecessors for every task
-		forEach([](TaskMetadata *t) {
+		forEachParallel([](TaskMetadata *t) {
 			if (t->getGroup())
 				t = t->getGroup();
 
@@ -657,6 +673,8 @@ private:
 			}
 			first = 0;
 		}
+
+		TaskingAPI::taskWait();
 	}
 
 	// Process the taskiter to optimize away redundant edges
@@ -666,6 +684,9 @@ private:
 	{
 		// Close leftover reduction chains
 		closeLeftoverReductionChains();
+
+		if (_edgeDeduplication.getValue())
+			basicReduction();
 
 		// Optimize edges. This is done here, as it will affect next steps and the overall closing of the graph
 		if (_transitiveReduction.getValue())
@@ -691,7 +712,7 @@ private:
 			// We'll do the optimization in an offloaded task, but we need to block the existing
 			// taskiter tasks from disappearing while we optimize.
 			const bool willPostProcess = _communcationPriority.getValue() || _smartIS.getValue();
-			forEach([willPostProcess, this](TaskMetadata *t) {
+			forEachParallel([willPostProcess, this](TaskMetadata *t) {
 				t->increaseRemovalBlockingCount();
 
 				// Wait also for the post-process actions
@@ -712,7 +733,7 @@ private:
 				if (_criticalPathTracking.getValue())
 					prioritizeCriticalPath();
 
-				forEach([](TaskMetadata *t) {
+				forEachParallel([](TaskMetadata *t) {
 					if (t->decreaseRemovalBlockingCount())
 						TaskFinalization::disposeTask(t);
 				});
@@ -733,7 +754,7 @@ private:
 				if (_smartIS.getValue())
 					immediateSuccessorProcess();
 
-				forEach([](TaskMetadata *t) {
+				forEachParallel([](TaskMetadata *t) {
 					if (t->decreaseRemovalBlockingCount())
 						TaskFinalization::disposeTask(t);
 				});
@@ -824,6 +845,24 @@ private:
 			}
 
 			assert(chain._reductionInfo == reductionNode);
+		}
+	}
+
+	// Do something for each task in the graph
+	// Do not let reference captures of fn get out of scope before this has finished
+	inline void forEachParallel(std::function<void(TaskMetadata *)> fn, bool includeControl = false) const
+	{
+		for (size_t j = 0; j < _tasks.size(); ++j) {
+			TaskingAPI::taskLoop(0, _tasks[j].size(), _parallelChunkSize, [this, fn, j] (size_t i_start, size_t i_end) {
+				for (size_t i = i_start; i < i_end; ++i)
+					fn(_tasks[j][i]->getTask());
+			}, [](){}, false);
+		}
+
+		// This is short, do here
+		if (includeControl) {
+			for (TaskiterNode * task : _controlTasks)
+				fn(task->getTask());
 		}
 	}
 

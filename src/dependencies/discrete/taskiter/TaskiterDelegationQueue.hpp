@@ -11,6 +11,7 @@
 #include <boost/lockfree/spsc_queue.hpp>
 
 #include "common/SpinLock.hpp"
+#include "config/ConfigVariable.hpp"
 
 struct TaskMetadata;
 struct DataAccess;
@@ -37,9 +38,11 @@ private:
 	SpinLock _processorLock;
 	TaskiterGraph *_parent;
 
+	bool processOneRequest(DelegationRequest &req);
 	bool processOutstandingRequests();
 	bool pollingService();
 
+	static ConfigVariable<bool> _offloadRegistration;
 
 public:
 	TaskiterDelegationQueue(TaskiterGraph *parent);
@@ -56,16 +59,24 @@ public:
 			._access = access
 		};
 
-		bool pushSuccessful = _queue.push(req);
+		// It's important to note that, following this code, a creator will never process the request it's trying to push
+		// This is intended, since that request may be to "process" the taskiter, which is something we want the pollingService
+		// to do, as it will be able to then stop. Otherwise, we'd have to add another mechanism to notify the pollingService
+		// that it has to end.
+		if (_offloadRegistration.getValue()) {
+			bool pushSuccessful = _queue.push(req);
 
-		while (!pushSuccessful) {
-			// Try to process tasks from the queue to empty it a bit
-			if (_processorLock.tryLock()) {
-				processOutstandingRequests();
-				_processorLock.unlock();
+			while (!pushSuccessful) {
+				// Try to process tasks from the queue to empty it a bit
+				if (_processorLock.tryLock()) {
+					processOutstandingRequests();
+					_processorLock.unlock();
+				}
+
+				pushSuccessful = _queue.push(req);
 			}
-
-			pushSuccessful = _queue.push(req);
+		} else {
+			processOneRequest(req);
 		}
 	}
 };

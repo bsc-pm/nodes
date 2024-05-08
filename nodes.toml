@@ -12,6 +12,9 @@
 	# Dump the graph as a graphviz file
 	print_graph = false
 
+	# Offload registration of tasks and deps to a helper thread
+	offload_registration = true
+
 	# Selected optimizations
 	[taskiter.opt]
 		# Perform a transitive reduction pass on the computed graph
@@ -49,6 +52,13 @@
 		granularity_tuning = false
 		# Set the target size for the "larger" tasks
 		granularity_tuning_threshold = "1ms"
+
+		# Optimize the number of edges in the graph by removing duplicates
+		edge_deduplication = false
+
+[runtime]
+	# Allow parallelization of internal NODES code using OmpSs-2
+	enable_internal_tasking = true
 
 # Instrumentation
 [ovni]
