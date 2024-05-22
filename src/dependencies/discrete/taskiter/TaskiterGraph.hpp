@@ -111,7 +111,7 @@ public:
 		VertexProperty,        // VertexProperties
 		EdgeProperty,          // EdgeProperties
 		boost::no_property,    // GraphProperties
-		boost::listS           // EdgeList
+		boost::vecS            // EdgeList
 		>
 		graph_t;
 
@@ -136,7 +136,6 @@ private:
 
 	bool _processed;
 
-	static ConfigVariable<bool> _edgeDeduplication;
 	static ConfigVariable<bool> _transitiveReduction;
 	static ConfigVariable<bool> _criticalPathTracking;
 	static ConfigVariable<bool> _printGraph;
@@ -452,7 +451,6 @@ private:
 
 	void prioritizeCriticalPath();
 	void transitiveReduction();
-	void basicReduction();
 	void localityScheduling();
 	void localitySchedulingBitset();
 	void localitySchedulingMovePages();
@@ -604,7 +602,8 @@ private:
 		// Now, increment for each edge
 		size_t totalNumEdges = boost::num_edges(_graph);
 
-		TaskingAPI::taskLoop(0, totalNumEdges, _parallelChunkSize, [this, visitor, crossIterationVisitor] (size_t i_start, size_t i_end) {
+		TaskingAPI::taskLoop(0, totalNumEdges, _parallelChunkSize,
+			[this, visitor, crossIterationVisitor] (size_t i_start, size_t i_end) {
 			graph_t::edge_iterator ei, eend;
 			boost::property_map<graph_t, boost::edge_name_t>::type edgemap = boost::get(boost::edge_name_t(), _graph);
 			boost::property_map<graph_t, boost::vertex_name_t>::type nodemap = boost::get(boost::vertex_name_t(), _graph);
@@ -624,7 +623,7 @@ private:
 
 				ei++;
 			}
-		}, [](){}, false);
+			}, [](){}, false);
 
 		TaskingAPI::taskWait();
 
@@ -684,9 +683,6 @@ private:
 	{
 		// Close leftover reduction chains
 		closeLeftoverReductionChains();
-
-		if (_edgeDeduplication.getValue())
-			basicReduction();
 
 		// Optimize edges. This is done here, as it will affect next steps and the overall closing of the graph
 		if (_transitiveReduction.getValue())

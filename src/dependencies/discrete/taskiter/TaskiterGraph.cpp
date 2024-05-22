@@ -21,7 +21,6 @@
 #include "TaskGroupMetadata.hpp"
 
 ConfigVariable<bool> TaskiterGraph::_printGraph("taskiter.print_graph");
-ConfigVariable<bool> TaskiterGraph::_edgeDeduplication("taskiter.opt.transitive_reduction");
 ConfigVariable<bool> TaskiterGraph::_transitiveReduction("taskiter.opt.transitive_reduction");
 ConfigVariable<bool> TaskiterGraph::_criticalPathTracking("taskiter.opt.track_critical");
 ConfigVariable<bool> TaskiterGraph::_numaScheduling("taskiter.opt.numa_affinity");
@@ -163,18 +162,6 @@ struct TaskiterGraph::EdgeEqual {
 		return (a.m_source == b.m_source && a.m_target == b.m_target);
 	}
 };
-
-void TaskiterGraph::basicReduction()
-{
-	using EdgeSet = std::unordered_set<graph_t::edge_descriptor, EdgeHash, EdgeEqual>;
-	EdgeSet edgeSet;
-
-	boost::remove_edge_if([&edgeSet](const graph_t::edge_descriptor &e) -> bool {
-		std::pair<EdgeSet::iterator, bool> element = edgeSet.insert(e);
-		return !element.second;
-	},
-		_graph);
-}
 
 void TaskiterGraph::localityScheduling()
 {
