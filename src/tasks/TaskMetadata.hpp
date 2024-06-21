@@ -575,6 +575,11 @@ public:
 		_originalPredecessorCount++;
 	}
 
+	inline void clearOriginalPredecessorCount()
+	{
+		_originalPredecessorCount = 0;
+	}
+
 	inline void setIterationCount(size_t count)
 	{
 		_iterationCount = count;

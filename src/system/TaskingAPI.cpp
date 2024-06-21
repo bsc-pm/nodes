@@ -91,9 +91,12 @@ void TaskingAPI::taskLoop(
 	std::function<void()> completionCallback,
 	bool fromUserCode)
 {
+	if (upperBound == lowerBound)
+		return;
+
 	assert(upperBound > lowerBound);
 
-	if (!_enableInternalTasking.getValue()) {
+	if (!_enableInternalTasking.getValue() || TaskMetadata::getCurrentTask() == nullptr) {
 		// Run sequentially
 		function(lowerBound, upperBound);
 		completionCallback();

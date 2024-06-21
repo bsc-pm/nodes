@@ -121,6 +121,7 @@ public:
 private:
 	size_t _currentUnroll;
 	size_t _numTasks;
+	size_t _singleStepIterations;
 	Container::vector<Container::vector<TaskiterNode *>> _tasks;
 	Container::vector<TaskiterNode *> _controlTasks;
 	Container::vector<TaskiterNode *> _reductions;
@@ -134,7 +135,15 @@ private:
 	graph_t _graph;
 	graph_t _graphCpy;
 
-	bool _processed;
+	enum TaskiterProcessingStatus {
+		Pending,
+		Processing,
+		ProcessingDone,
+		Processed,
+		Cancelled
+	};
+
+	TaskiterProcessingStatus _status;
 
 	static ConfigVariable<bool> _transitiveReduction;
 	static ConfigVariable<bool> _criticalPathTracking;
@@ -163,11 +172,10 @@ private:
 	inline void insertControlTask(TaskMetadata *controlTask, bool last)
 	{
 		TaskiterNode *controlTaskNode = (TaskiterNode *) ((TaskiterChildMetadata *) controlTask);
-		controlTask->increasePredecessors();
+		// controlTask->increasePredecessors();
 		controlTaskNode->setControlTask(true);
 		VisitorSetDegree visitor;
 
-		EdgeProperty propsTrue(true);
 		EdgeProperty propsFalse(false);
 		VertexProperty propTask(controlTaskNode);
 
@@ -175,10 +183,6 @@ private:
 		controlTaskNode->setVertex(controlTaskVertex);
 		_controlTasks.push_back(controlTaskNode);
 
-		// TODO Do we have to properly close reductions here?
-
-		// In theory, we don't have to worry for reductions, as they depend on all its
-		// participants to be combined, and then into the closing task to release the control
 		// A smart way to do this is:
 		// - Pass through every vertex. If the vertex has no out-edges, it means it is a leaf, and then
 		// we place a dependency Leaf -> Control task
@@ -189,8 +193,8 @@ private:
 			if (boost::out_degree(vertex, _graph) == 0) {
 				// Leaf
 				boost::add_edge(vertex, controlTaskVertex, propsFalse, _graph);
-				if (last)
-					controlTaskNode->apply(visitor);
+				// if (last)
+				// 	controlTaskNode->apply(visitor);
 			}
 		}
 	}
@@ -200,8 +204,6 @@ private:
 	// for the next iteration depends on the control task
 	inline void closeLoopWithControl(TaskMetadata *controlTask)
 	{
-		insertControlTask(controlTask, true);
-
 		// If we have an unrolled loop, we will also need to incorporate the proper dependencies
 		if (_currentUnroll > 0)
 			closeDependencyLoop();
@@ -222,7 +224,7 @@ private:
 				graph_vertex_t vertex = task->getVertex();
 				boost::add_edge(controlVertex, vertex, propsTrue, _graph);
 				TaskiterGraphNode node = boost::get(nodemap, vertex);
-				node->apply(visitor);
+				// node->apply(visitor);
 			}
 
 			// Additionally, the *next* control task depends on the current one, and the first on the last
@@ -231,12 +233,12 @@ private:
 				TaskiterNode *nextControlTask = _controlTasks[it + 1];
 				graph_vertex_t nextControlVertex = nextControlTask->getVertex();
 				boost::add_edge(controlVertex, nextControlVertex, propsFalse, _graph);
-				nextControlTask->apply(visitor);
+				// nextControlTask->apply(visitor);
 			} else if (it > 0) {
 				TaskiterNode *nextControlTask = _controlTasks[0];
 				graph_vertex_t nextControlVertex = nextControlTask->getVertex();
 				boost::add_edge(controlVertex, nextControlVertex, propsTrue, _graph);
-				nextControlTask->apply(visitor);
+				// nextControlTask->apply(visitor);
 			}
 		}
 	}
@@ -288,7 +290,7 @@ private:
 				for (TaskiterGraphNode task : chain._firstChain) {
 					for (TaskiterGraphNode from : *(chain._lastChain)) {
 						boost::add_edge(from->getVertex(), task->getVertex(), prop, _graph);
-						task->apply(visitor);
+						// task->apply(visitor);
 					}
 				}
 			} else if (!chain._secondChain.empty()) {
@@ -299,7 +301,7 @@ private:
 				for (TaskiterGraphNode task : chain._secondChain) {
 					for (TaskiterGraphNode from : *(chain._lastChain)) {
 						boost::add_edge(from->getVertex(), task->getVertex(), prop, _graph);
-						task->apply(visitor);
+						// task->apply(visitor);
 					}
 				}
 
@@ -307,7 +309,7 @@ private:
 				for (TaskiterGraphNode task : chain._firstChain) {
 					for (TaskiterGraphNode from : *(chain._prevChain)) {
 						boost::add_edge(from->getVertex(), task->getVertex(), prop, _graph);
-						task->apply(visitor);
+						// task->apply(visitor);
 					}
 				}
 			}
@@ -361,6 +363,67 @@ private:
 				chain._secondChainType = chain._prevChainType;
 			}
 		}
+	}
+
+	inline void increaseAllPredecessorsParallel()
+	{
+		forEachParallel([](TaskMetadata *t) {
+			if (t->canBeWokenUp())
+				t->increaseWakeUpCount(1);
+
+			if (t->getGroup())
+				t = t->getGroup();
+
+			t->increasePredecessors();
+			t->clearOriginalPredecessorCount();
+		}, true);
+	}
+
+	inline void updatePredecessorCountsForAllEdges(graph_t &graph)
+	{
+		VisitorSetDegree visitor;
+		VisitorSetDegreeCrossGroup crossIterationVisitor;
+
+		// Now, increment for each edge
+		size_t totalNumEdges = boost::num_edges(graph);
+
+		TaskingAPI::taskLoop(0, totalNumEdges, _parallelChunkSize,
+			[this, visitor, crossIterationVisitor, &graph] (size_t i_start, size_t i_end) {
+			graph_t::edge_iterator ei, eend;
+			boost::property_map<graph_t, boost::edge_name_t>::type edgemap = boost::get(boost::edge_name_t(), graph);
+			boost::property_map<graph_t, boost::vertex_name_t>::type nodemap = boost::get(boost::vertex_name_t(), graph);
+
+			boost::tie(ei, eend) = boost::edges(graph);
+			std::advance(ei, i_start);
+			for (size_t i = i_start; i < i_end; ++i) {
+				graph_t::edge_descriptor e = *ei;
+				graph_vertex_t to = boost::target(e, graph);
+				TaskiterGraphNode node = boost::get(nodemap, to);
+				bool crossIterationBoundary = boost::get(edgemap, e);
+
+				if (!crossIterationBoundary)
+					node->apply(visitor);
+				else
+					node->apply(crossIterationVisitor);
+
+				ei++;
+			}
+			}, [](){}, false);
+	}
+
+	inline void addDelayedReductionEdges()
+	{
+		VisitorSetDegreeCrossGroup crossIterationVisitor;
+		EdgeProperty prop(true);
+		// Now, incorporate delayed edges for closing reductions
+		for (TaskiterGraphEdge &edge : _edges) {
+			if (edge._from != edge._to) {
+				boost::add_edge(edge._from->getVertex(), edge._to->getVertex(), prop, _graph);
+				// edge._to->apply(crossIterationVisitor);
+			}
+		}
+
+		_edges.clear();
 	}
 
 	class VisitorSetDegreeCross {
@@ -479,15 +542,16 @@ private:
 		VisitorApplySuccessor<Processor> &visitor)
 	{
 		graph_vertex_t vertex = node->getVertex();
+		graph_t &graph = isProcessed() ? _graph : _graphCpy;
 
 		graph_t::out_edge_iterator ei, eend;
-		boost::property_map<graph_t, boost::edge_name_t>::type edgemap = boost::get(boost::edge_name_t(), _graph);
-		boost::property_map<graph_t, boost::vertex_name_t>::type nodemap = boost::get(boost::vertex_name_t(), _graph);
+		boost::property_map<graph_t, boost::edge_name_t>::type edgemap = boost::get(boost::edge_name_t(), graph);
+		boost::property_map<graph_t, boost::vertex_name_t>::type nodemap = boost::get(boost::vertex_name_t(), graph);
 
 		// Travel through adjacent vertices
-		for (boost::tie(ei, eend) = boost::out_edges(vertex, _graph); ei != eend; ++ei) {
+		for (boost::tie(ei, eend) = boost::out_edges(vertex, graph); ei != eend; ++ei) {
 			graph_t::edge_descriptor e = *ei;
-			graph_vertex_t to = boost::target(e, _graph);
+			graph_vertex_t to = boost::target(e, graph);
 			TaskiterGraphNode toNode = boost::get(nodemap, to);
 			bool edgeCrossIteration = boost::get(edgemap, e);
 
@@ -502,19 +566,20 @@ private:
 		VisitorApplySuccessor<Processor> &visitor)
 	{
 		graph_vertex_t vertex = node->getVertex();
+		graph_t &graph = isProcessed() ? _graph : _graphCpy;
 
 		graph_t::out_edge_iterator ei, eend;
-		boost::property_map<graph_t, boost::edge_name_t>::type edgemap = boost::get(boost::edge_name_t(), _graph);
-		boost::property_map<graph_t, boost::vertex_name_t>::type nodemap = boost::get(boost::vertex_name_t(), _graph);
+		boost::property_map<graph_t, boost::edge_name_t>::type edgemap = boost::get(boost::edge_name_t(), graph);
+		boost::property_map<graph_t, boost::vertex_name_t>::type nodemap = boost::get(boost::vertex_name_t(), graph);
 
 		// Ask only once for the preferred vertex, since the task calculating IS may still be running
 		size_t preferredVertex = node->getPreferredOutVertex();
 		size_t preferredOriginal = preferredVertex;
 
 		// Travel through adjacent vertices
-		for (boost::tie(ei, eend) = boost::out_edges(vertex, _graph); ei != eend; ++ei) {
+		for (boost::tie(ei, eend) = boost::out_edges(vertex, graph); ei != eend; ++ei) {
 			graph_t::edge_descriptor e = *ei;
-			graph_vertex_t to = boost::target(e, _graph);
+			graph_vertex_t to = boost::target(e, graph);
 			TaskiterGraphNode toNode = boost::get(nodemap, to);
 			bool edgeCrossIteration = boost::get(edgemap, e);
 
@@ -543,19 +608,20 @@ private:
 	{
 		graph_vertex_t vertex = node->getVertex();
 		TaskMetadata *t = node->getTask();
+		graph_t &graph = isProcessed() ? _graph : _graphCpy;
 
 		int preferredExecutionPlace = t ? t->getLastExecutionCore() : -1;
 
 		graph_t::out_edge_iterator ei, eend;
-		boost::property_map<graph_t, boost::edge_name_t>::type edgemap = boost::get(boost::edge_name_t(), _graph);
-		boost::property_map<graph_t, boost::vertex_name_t>::type nodemap = boost::get(boost::vertex_name_t(), _graph);
+		boost::property_map<graph_t, boost::edge_name_t>::type edgemap = boost::get(boost::edge_name_t(), graph);
+		boost::property_map<graph_t, boost::vertex_name_t>::type nodemap = boost::get(boost::vertex_name_t(), graph);
 
 		TaskiterGraphNode bestBind = nullptr;
 
 		// Travel through adjacent vertices
-		for (boost::tie(ei, eend) = boost::out_edges(vertex, _graph); ei != eend; ++ei) {
+		for (boost::tie(ei, eend) = boost::out_edges(vertex, graph); ei != eend; ++ei) {
 			graph_t::edge_descriptor e = *ei;
-			graph_vertex_t to = boost::target(e, _graph);
+			graph_vertex_t to = boost::target(e, graph);
 			TaskiterGraphNode toNode = boost::get(nodemap, to);
 			bool edgeCrossIteration = boost::get(edgemap, e);
 
@@ -586,46 +652,14 @@ private:
 	inline void setTaskDegree()
 	{
 		// First, increase predecessors for every task
-		forEachParallel([](TaskMetadata *t) {
-			if (t->getGroup())
-				t->getGroup()->increasePredecessors();
-			else
-				t->increasePredecessors();
-		});
+		// increaseAllPredecessorsParallel();
 
-		VisitorSetDegree visitor;
-		VisitorSetDegreeCrossGroup crossIterationVisitor;
+		// TaskingAPI::taskWait();
 
-		// Close the leftover reduction chains
-		// closeLeftoverReductionChains();
+		// updatePredecessorCountsForAllEdges(_graph);
 
-		// Now, increment for each edge
-		size_t totalNumEdges = boost::num_edges(_graph);
-
-		TaskingAPI::taskLoop(0, totalNumEdges, _parallelChunkSize,
-			[this, visitor, crossIterationVisitor] (size_t i_start, size_t i_end) {
-			graph_t::edge_iterator ei, eend;
-			boost::property_map<graph_t, boost::edge_name_t>::type edgemap = boost::get(boost::edge_name_t(), _graph);
-			boost::property_map<graph_t, boost::vertex_name_t>::type nodemap = boost::get(boost::vertex_name_t(), _graph);
-
-			boost::tie(ei, eend) = boost::edges(_graph);
-			std::advance(ei, i_start);
-			for (size_t i = i_start; i < i_end; ++i) {
-				graph_t::edge_descriptor e = *ei;
-				graph_vertex_t to = boost::target(e, _graph);
-				TaskiterGraphNode node = boost::get(nodemap, to);
-				bool crossIterationBoundary = boost::get(edgemap, e);
-
-				if (!crossIterationBoundary)
-					node->apply(visitor);
-				else
-					node->apply(crossIterationVisitor);
-
-				ei++;
-			}
-			}, [](){}, false);
-
-		TaskingAPI::taskWait();
+		// The previous two operations are done in parallel
+		// TaskingAPI::taskWait();
 
 		if (_lastControlTask == nullptr) {
 			// Close the dependency loop normally
@@ -635,22 +669,36 @@ private:
 			closeLoopWithControl(_lastControlTask);
 		}
 
-		EdgeProperty prop(true);
-		// Now, incorporate delayed edges for closing reductions
-		for (TaskiterGraphEdge &edge : _edges) {
-			if (edge._from != edge._to) {
-				boost::add_edge(edge._from->getVertex(), edge._to->getVertex(), prop, _graph);
-				edge._to->apply(crossIterationVisitor);
-			}
-		}
-
-		_edges.clear();
+		addDelayedReductionEdges();
 
 		if (_printGraph.getValue()) {
 			std::ofstream dot("g.dot");
 			boost::write_graphviz(dot, _graph);
 		}
+	}
 
+	inline void launchOneIteration(bool first = true)
+	{
+		_singleStepIterations++;
+
+		if (first) {
+			if (_lastControlTask) {
+				insertControlTask(_lastControlTask, true);
+			}
+			_graphCpy = _graph;
+		}
+
+		increaseAllPredecessorsParallel();
+		TaskingAPI::taskWait();
+
+		updatePredecessorCountsForAllEdges(_graphCpy);
+		TaskingAPI::taskWait();
+
+		submitProcessedGraph();
+	}
+
+	inline void submitProcessedGraph()
+	{
 		// Now, decrease predecessors for every task
 		forEachParallel([](TaskMetadata *t) {
 			if (t->getGroup())
@@ -663,14 +711,12 @@ private:
 		});
 
 		// And for control tasks
-		int first = 1;
 		for (TaskiterNode *node : _controlTasks) {
 			TaskMetadata *t = node->getTask();
-			if (t->decreasePredecessors(t->getOriginalPrecessorCount() + first)) {
+			if (t->decreasePredecessors()) {
 				if (int err = nosv_submit(t->getTaskHandle(), NOSV_SUBMIT_UNLOCKED))
 					ErrorHandler::fail("nosv_submit failed: ", nosv_get_error_string(err));
 			}
-			first = 0;
 		}
 
 		TaskingAPI::taskWait();
@@ -700,11 +746,6 @@ private:
 
 		if (_numaScheduling.getValue() || _criticalPathTracking.getValue() ||
 			_communcationPriority.getValue() || _smartIS.getValue()) {
-			// Copy the graph for optimization
-			// Iterators pointing to the graph may change when adding attributes, etc.
-			// Operating on a copy will ensure this doesn't become an issue for the delayed optimization.
-			_graphCpy = _graph;
-
 			// We'll do the optimization in an offloaded task, but we need to block the existing
 			// taskiter tasks from disappearing while we optimize.
 			const bool willPostProcess = _communcationPriority.getValue() || _smartIS.getValue();
@@ -721,41 +762,43 @@ private:
 				}
 			});
 
-			spawnLambda([this]() {
-				if (_numaScheduling.getValue())
-					localitySchedulingMovePagesSimple();
+			if (_numaScheduling.getValue())
+				localitySchedulingMovePagesSimple();
 
-				// Prioritize tasks in the critical path
-				if (_criticalPathTracking.getValue())
-					prioritizeCriticalPath();
+			// Prioritize tasks in the critical path
+			if (_criticalPathTracking.getValue())
+				prioritizeCriticalPath();
 
-				forEachParallel([](TaskMetadata *t) {
-					if (t->decreaseRemovalBlockingCount())
-						TaskFinalization::disposeTask(t);
-				});
-			}, []() {}, "Taskiter processing", true);
+			TaskingAPI::taskWait();
+
+			forEachParallel([](TaskMetadata *t) {
+				if (t->decreaseRemovalBlockingCount())
+					TaskFinalization::disposeTask(t);
+			});
+
+			TaskingAPI::taskWait();
 		}
-
-		_processed = true;
 	}
 
 	inline void postProcess()
 	{
 		if (_communcationPriority.getValue() || _smartIS.getValue()) {
-			spawnLambda([this]() {
-				// Prioritize communcation tasks
-				if (_communcationPriority.getValue())
-					communicationPriorityPropagation();
+			// Prioritize communcation tasks
+			if (_communcationPriority.getValue())
+				communicationPriorityPropagation();
 
-				if (_smartIS.getValue())
-					immediateSuccessorProcess();
+			if (_smartIS.getValue())
+				immediateSuccessorProcess();
 
-				forEachParallel([](TaskMetadata *t) {
-					if (t->decreaseRemovalBlockingCount())
-						TaskFinalization::disposeTask(t);
-				});
-			}, []() {}, "Taskiter post-processing", true);
+			forEachParallel([](TaskMetadata *t) {
+				if (t->decreaseRemovalBlockingCount())
+					TaskFinalization::disposeTask(t);
+			});
+
+			TaskingAPI::taskWait();
 		}
+
+		_status = ProcessingDone;
 	}
 
 	friend class TaskiterDelegationQueue;
@@ -866,7 +909,8 @@ public:
 	TaskiterGraph() :
 		_currentUnroll(0),
 		_numTasks(0),
-		_processed(false),
+		_singleStepIterations(1),
+		_status(Pending),
 		_delegationQueue(this),
 		_lastControlTask(nullptr)
 	{
@@ -928,12 +972,41 @@ public:
 
 	inline void markAsProcessable()
 	{
+		_status = Processing;
 		_delegationQueue.enqueueRequest(DRT::DelegationRequestProcess, nullptr, nullptr);
 	}
 
 	inline bool isProcessed() const
 	{
-		return _processed;
+		return _status == Processed;
+	}
+
+	inline bool isProcessing() const
+	{
+		return _status == Processing || _status == ProcessingDone;
+	}
+
+	inline bool hasFinishedProcessing() const
+	{
+		return _status == ProcessingDone;
+	}
+
+	inline void executedOneIteration()
+	{
+		// This may be racy but it's not terrible
+		if (hasFinishedProcessing()) {
+			_status = Processed;
+			increaseAllPredecessorsParallel();
+			TaskingAPI::taskWait();
+
+			updatePredecessorCountsForAllEdges(_graph);
+			TaskingAPI::taskWait();
+
+			submitProcessedGraph();
+		} else {
+			// Keep processing and launch another single step
+			this->launchOneIteration(false);
+		}
 	}
 
 	inline void addTaskAccess(TaskMetadata *task, DataAccess *access)
@@ -973,6 +1046,11 @@ public:
 	inline void insertControlInUnrolledLoop(TaskMetadata *controlTask)
 	{
 		_delegationQueue.enqueueRequest(DRT::DelegationRequestUnroll, controlTask, nullptr);
+	}
+
+	inline size_t getSingleSteppedIterations() const
+	{
+		return _singleStepIterations;
 	}
 };
 

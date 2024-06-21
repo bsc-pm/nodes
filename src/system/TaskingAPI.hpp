@@ -12,6 +12,7 @@
 #include <nodes.h>
 
 #include "config/ConfigVariable.hpp"
+#include "tasks/TaskMetadata.hpp"
 
 // Internal tasking API, set of handlers to use OmpSs-2 from inside NODES
 // without need to pass though the clang compiler.
@@ -33,7 +34,7 @@ public:
 
 	static void taskWait()
 	{
-		if (_enableInternalTasking.getValue())
+		if (_enableInternalTasking.getValue() && TaskMetadata::getCurrentTask() != nullptr)
 			nanos6_taskwait(nullptr);
 	}
 };

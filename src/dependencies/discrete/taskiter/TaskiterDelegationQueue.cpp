@@ -36,6 +36,8 @@ bool TaskiterDelegationQueue::processOneRequest(DelegationRequest &req)
 			_parent->performUnrollInsert(req._task);
 			break;
 		case DelegationRequestProcess:
+			_parent->launchOneIteration();
+
 			Instrument::enterTaskiterOptimize();
 			_parent->process();
 			Instrument::exitTaskiterOptimize();

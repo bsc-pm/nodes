@@ -437,22 +437,23 @@ namespace DataAccessRegistration {
 
 			bool keepIterating = task->decreaseIterations();
 			if (keepIterating) {
-				if (task->getOriginalPrecessorCount() == 0) {
-					hpDependencyData.addSatisfiedOriginator(task);
-					assert(!hpDependencyData.fullSatisfiedOriginators());
-				} else {
-					task->increasePredecessors(task->getOriginalPrecessorCount());
-				}
-
-				task->increaseReleaseCount();
 				task->increaseRemovalBlockingCount();
 				task->applyDelayedChanges();
-			} else {
-				if (task->getWakeUpCount() == 0)
-					task->increaseWakeUpCount(1);
+				task->increaseReleaseCount();
+
+				if (graph.isProcessed()) {
+					if (task->getOriginalPrecessorCount() == 0) {
+						hpDependencyData.addSatisfiedOriginator(task);
+						assert(!hpDependencyData.fullSatisfiedOriginators());
+					} else {
+						task->increasePredecessors(task->getOriginalPrecessorCount());
+					}
+				} else {
+					// Single step mode
+					keepIterating = false;
+				}
 			}
 
-			// TODO this is necessary but maybe it's better if we place the conditional somewhere else tbh.
 			if (!task->getGroup()) {
 				graph.applySuccessors(task, keepIterating,
 					// Do this for each successor
@@ -595,12 +596,27 @@ namespace DataAccessRegistration {
 			// At this point, as we have delayed dependency release, every child task has executed once, but
 			// hasn't been deleted.
 			// Thus, we can safely update their counters and dependencies, and re-launch them
-			// TODO: Support n=1 count
 			TaskiterMetadata *taskiter = (TaskiterMetadata *)task;
 			TaskiterGraph &graph = taskiter->getGraph();
 
 			if (graph.isProcessed()) {
 				// We are on the second barrier, let it go through
+			} else if (graph.isProcessing()) {
+				// Have we single stepped over the taskiter limit?
+				if (graph.getSingleSteppedIterations() >= taskiter->getIterationCount()) {
+					return;
+				}
+
+				// Reset taskwait-related structures
+				taskiter->setDelayedRelease(true);
+				taskiter->increaseReleaseCount();
+				taskiter->increaseWakeUpCount(graph.getNumTasks() - 1);
+				if (taskiter->isWhile())
+					taskiter->increaseWakeUpCount(taskiter->getUnroll());
+
+				// Notify that one iteration has been executed
+				// This will trigger the check to see if the graph has finished processing and thus can be adopted
+				graph.executedOneIteration();
 			} else if (taskiter->getIterationCount() > 1) {
 				processTaskIter(taskiter, graph);
 			}
