@@ -17,7 +17,6 @@
 #include <boost/graph/adjacency_list.hpp>
 #include <boost/graph/graph_utility.hpp>
 #include <boost/graph/graphviz.hpp>
-#include <boost/graph/transitive_reduction.hpp>
 #include <boost/variant.hpp>
 
 #include <nosv.h>
@@ -115,6 +114,17 @@ public:
 		>
 		graph_t;
 
+	typedef boost::adjacency_list<
+		boost::vecS,           // OutEdgeList
+		boost::vecS,           // VertexList
+		boost::bidirectionalS, // Directed with access to in_edges
+		VertexProperty,        // VertexProperties
+		EdgeProperty,          // EdgeProperties
+		boost::no_property,    // GraphProperties
+		boost::listS            // EdgeList
+		>
+		graph_list_t;
+
 	typedef graph_t::vertex_descriptor graph_vertex_t;
 	typedef TaskiterDelegationQueue::DelegationRequestType DRT;
 
@@ -145,7 +155,6 @@ private:
 
 	TaskiterProcessingStatus _status;
 
-	static ConfigVariable<bool> _transitiveReduction;
 	static ConfigVariable<bool> _criticalPathTracking;
 	static ConfigVariable<bool> _printGraph;
 	static ConfigVariable<bool> _numaScheduling;
@@ -513,7 +522,6 @@ private:
 	struct EdgeEqual;
 
 	void prioritizeCriticalPath();
-	void transitiveReduction();
 	void localityScheduling();
 	void localitySchedulingBitset();
 	void localitySchedulingMovePages();
@@ -722,17 +730,10 @@ private:
 		TaskingAPI::taskWait();
 	}
 
-	// Process the taskiter to optimize away redundant edges
-	// this passes through a process called "transitive reduction", which derives
-	// the minimal graph which still mantains all the dependencies of the original one
 	inline void process()
 	{
 		// Close leftover reduction chains
 		closeLeftoverReductionChains();
-
-		// Optimize edges. This is done here, as it will affect next steps and the overall closing of the graph
-		if (_transitiveReduction.getValue())
-			transitiveReduction();
 
 		if (_printGraph.getValue()) {
 			std::ofstream dot("before.dot");

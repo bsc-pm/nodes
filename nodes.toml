@@ -17,11 +17,6 @@
 
 	# Selected optimizations
 	[taskiter.opt]
-		# Perform a transitive reduction pass on the computed graph
-		# This optimization can simplify graphs with many extra edges, but incurrs some overhead
-		# between the first and second taskiter iterations
-		transitive_reduction = false
-
 		# Track critical paths
 		# The runtime will analyze the resulting DAG and will give higher priority to tasks found within
 		# the critical path, according to the times recorded in the first iteration
@@ -52,9 +47,6 @@
 		granularity_tuning = false
 		# Set the target size for the "larger" tasks
 		granularity_tuning_threshold = "1ms"
-
-		# Optimize the number of edges in the graph by removing duplicates
-		edge_deduplication = false
 
 [runtime]
 	# Allow parallelization of internal NODES code using OmpSs-2

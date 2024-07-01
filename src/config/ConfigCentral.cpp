@@ -17,8 +17,6 @@ ConfigCentral::ConfigCentral() :
 	// Taskiter
 	registerOption<integer_t>("taskiter.delegated_queue_size", 256);
 	registerOption<bool_t>("taskiter.print_graph", false);
-	registerOption<bool_t>("taskiter.opt.edge_deduplication", false);
-	registerOption<bool_t>("taskiter.opt.transitive_reduction", false);
 	registerOption<bool_t>("taskiter.opt.track_critical", false);
 	registerOption<bool_t>("taskiter.opt.numa_affinity", false);
 	registerOption<bool_t>("taskiter.opt.prioritize_communication", false);

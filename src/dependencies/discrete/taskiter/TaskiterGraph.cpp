@@ -21,7 +21,6 @@
 #include "TaskGroupMetadata.hpp"
 
 ConfigVariable<bool> TaskiterGraph::_printGraph("taskiter.print_graph");
-ConfigVariable<bool> TaskiterGraph::_transitiveReduction("taskiter.opt.transitive_reduction");
 ConfigVariable<bool> TaskiterGraph::_criticalPathTracking("taskiter.opt.track_critical");
 ConfigVariable<bool> TaskiterGraph::_numaScheduling("taskiter.opt.numa_affinity");
 ConfigVariable<bool> TaskiterGraph::_communcationPriority("taskiter.opt.prioritize_communication");
@@ -109,41 +108,6 @@ void TaskiterGraph::prioritizeCriticalPath()
 
 		priorityMap[vertex] = maxPriority;
 	}
-}
-
-void TaskiterGraph::transitiveReduction()
-{
-	graph_t processedGraph;
-
-	// Try to reduce the dependency graph
-	// This *must* be done on a DAG, because it uses its topological sorting, so
-	// we prevent cycles up to this point
-	Container::map<graph_vertex_t, graph_vertex_t> gToTr;
-	Container::vector<size_t> vertexMap(boost::num_vertices(_graph));
-	std::iota(vertexMap.begin(), vertexMap.end(), (size_t)0);
-
-	// boost::transitive_reduction(_graph, processedGraph, boost::make_assoc_property_map(gToTr), vertexMap.data());
-
-	// Annoyingly, the transitive reduction doesn't transfer the properties
-	boost::property_map<graph_t, boost::vertex_name_t>::type nodemapOriginal = boost::get(boost::vertex_name_t(), _graph);
-	boost::property_map<graph_t, boost::vertex_name_t>::type nodemapProcessed = boost::get(boost::vertex_name_t(), processedGraph);
-	boost::property_map<graph_t, boost::edge_name_t>::type edgemapProcessed = boost::get(boost::edge_name_t(), processedGraph);
-
-	graph_t::vertex_iterator vi, vend;
-	for (boost::tie(vi, vend) = boost::vertices(_graph); vi != vend; vi++) {
-		graph_vertex_t originalVertex = *vi;
-		TaskiterGraphNode node = boost::get(nodemapOriginal, originalVertex);
-		boost::put(nodemapProcessed, gToTr[originalVertex], node);
-		node->setVertex(gToTr[originalVertex]);
-	}
-
-	graph_t::edge_iterator ei, eend;
-	for (boost::tie(ei, eend) = boost::edges(processedGraph); ei != eend; ei++) {
-		graph_t::edge_descriptor e = *ei;
-		boost::put(edgemapProcessed, e, false);
-	}
-
-	_graph = processedGraph;
 }
 
 struct TaskiterGraph::EdgeHash {
