@@ -522,8 +522,6 @@ private:
 	struct EdgeEqual;
 
 	void prioritizeCriticalPath();
-	void localityScheduling();
-	void localitySchedulingBitset();
 	void localitySchedulingMovePages();
 	void localitySchedulingMovePagesSimple();
 	void immediateSuccessorProcess();
