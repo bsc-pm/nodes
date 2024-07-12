@@ -438,7 +438,6 @@ namespace DataAccessRegistration {
 			bool keepIterating = task->decreaseIterations();
 			if (keepIterating) {
 				task->increaseRemovalBlockingCount();
-				task->applyDelayedChanges();
 				task->increaseReleaseCount();
 
 				if (graph.isProcessed()) {
@@ -604,6 +603,7 @@ namespace DataAccessRegistration {
 			} else if (graph.isProcessing()) {
 				// Have we single stepped over the taskiter limit?
 				if (graph.getSingleSteppedIterations() >= taskiter->getIterationCount()) {
+					graph.notifyFinalizationProcessing();
 					return;
 				}
 

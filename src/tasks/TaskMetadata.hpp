@@ -113,6 +113,7 @@ private:
 
 	//! Grouped task
 	TaskMetadata *_group;
+	TaskMetadata *_delayedGroup;
 
 	//! Detected communication task
 	bool _isCommunicationTask;
@@ -167,6 +168,7 @@ public:
 		_priorityDelta(0),
 		_delayedAffinity(),
 		_group(nullptr),
+		_delayedGroup(nullptr),
 		_isCommunicationTask(false),
 		_usingCoroutineFrame(false),
 		_hasReduction(false),
@@ -262,9 +264,9 @@ public:
 		return _predecessorCount.load(std::memory_order_relaxed);
 	}
 
-	inline void increaseRemovalBlockingCount()
+	inline void increaseRemovalBlockingCount(int amount = 1)
 	{
-		_removalCount.fetch_add(1, std::memory_order_relaxed);
+		_removalCount.fetch_add(amount, std::memory_order_relaxed);
 	}
 
 	//! \returns Whether the change makes this task become ready or disposable
@@ -654,6 +656,11 @@ public:
 				_delayedPriority = INT_MIN;
 			}
 		}
+
+		if (_delayedGroup != nullptr) {
+			_group = _delayedGroup;
+			_delayedGroup = nullptr;
+		}
 	}
 
 	inline virtual size_t getIterationCount() const
@@ -688,7 +695,7 @@ public:
 
 	inline void setGroup(TaskMetadata *group)
 	{
-		_group = group;
+		_delayedGroup = group;
 	}
 
 	static inline void setLastTask(nosv_task_t task)

@@ -32,22 +32,26 @@ public:
 	{
 	}
 
-	void addTask(TaskiterNode *task)
+	// Returns true in case the merged task can be deleted (because it was a group)
+	bool addTask(TaskiterNode *task)
 	{
 		TaskMetadata *metadata = task->getTask();
 		if (metadata) {
 			if (metadata->isGroup()) {
 				mergeWithGroup((TaskGroupMetadata *) metadata);
+				return true;
 			} else {
 				metadata->setGroup(this);
-				task->setVertex(getVertex());
+				task->setUpdatedVertex(getVertex());
 				_tasksInGroup.push_back(task);
 				this->setElapsedTime(this->getElapsedTime() + metadata->getElapsedTime());
 			}
 		} else {
-			task->setVertex(getVertex());
+			task->setUpdatedVertex(getVertex());
 			_tasksInGroup.push_back(task);
 		}
+
+		return false;
 	}
 
 	void mergeWithGroup(TaskGroupMetadata *group);
@@ -75,6 +79,20 @@ public:
 		TaskiterNode::setVertex(vertex);
 		for (TaskiterNode *t : _tasksInGroup)
 			t->setVertex(vertex);
+	}
+
+	void setUpdatedVertex(size_t vertex) override
+	{
+		TaskiterNode::setUpdatedVertex(vertex);
+		for (TaskiterNode *t : _tasksInGroup)
+			t->setUpdatedVertex(vertex);
+	}
+
+	void updateNode() override
+	{
+		TaskiterNode::updateNode();
+		for (TaskiterNode *t : _tasksInGroup)
+			t->updateNode();
 	}
 
 	bool isTaskiterChild() const override

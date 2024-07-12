@@ -8,6 +8,7 @@
 #define TASKITER_GRAPH_HPP
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <iostream>
 #include <iterator>
@@ -132,6 +133,7 @@ private:
 	size_t _currentUnroll;
 	size_t _numTasks;
 	size_t _singleStepIterations;
+	Container::set<TaskiterNode *> _groups;
 	Container::vector<Container::vector<TaskiterNode *>> _tasks;
 	Container::vector<TaskiterNode *> _controlTasks;
 	Container::vector<TaskiterNode *> _reductions;
@@ -153,7 +155,7 @@ private:
 		Cancelled
 	};
 
-	TaskiterProcessingStatus _status;
+	std::atomic<TaskiterProcessingStatus> _status;
 
 	static ConfigVariable<bool> _criticalPathTracking;
 	static ConfigVariable<bool> _printGraph;
@@ -227,10 +229,10 @@ private:
 		const size_t nControl = _controlTasks.size();
 
 		for (size_t it = 0; it < nControl; ++it) {
-			graph_vertex_t controlVertex = _controlTasks[it]->getVertex();
+			graph_vertex_t controlVertex = _controlTasks[it]->getUpdatedVertex();
 
 			for (TaskiterNode *task : _tasks[it]) {
-				graph_vertex_t vertex = task->getVertex();
+				graph_vertex_t vertex = task->getUpdatedVertex();
 				boost::add_edge(controlVertex, vertex, propsTrue, _graph);
 				TaskiterGraphNode node = boost::get(nodemap, vertex);
 				// node->apply(visitor);
@@ -240,12 +242,12 @@ private:
 			if (it+1 < nControl) {
 				// There is a next control task
 				TaskiterNode *nextControlTask = _controlTasks[it + 1];
-				graph_vertex_t nextControlVertex = nextControlTask->getVertex();
+				graph_vertex_t nextControlVertex = nextControlTask->getUpdatedVertex();
 				boost::add_edge(controlVertex, nextControlVertex, propsFalse, _graph);
 				// nextControlTask->apply(visitor);
 			} else if (it > 0) {
 				TaskiterNode *nextControlTask = _controlTasks[0];
-				graph_vertex_t nextControlVertex = nextControlTask->getVertex();
+				graph_vertex_t nextControlVertex = nextControlTask->getUpdatedVertex();
 				boost::add_edge(controlVertex, nextControlVertex, propsTrue, _graph);
 				// nextControlTask->apply(visitor);
 			}
@@ -298,7 +300,7 @@ private:
 				chain._firstChainType == COMMUTATIVE_ACCESS_TYPE) {
 				for (TaskiterGraphNode task : chain._firstChain) {
 					for (TaskiterGraphNode from : *(chain._lastChain)) {
-						boost::add_edge(from->getVertex(), task->getVertex(), prop, _graph);
+						boost::add_edge(from->getUpdatedVertex(), task->getUpdatedVertex(), prop, _graph);
 						// task->apply(visitor);
 					}
 				}
@@ -309,7 +311,7 @@ private:
 				// From the last chain to the second one
 				for (TaskiterGraphNode task : chain._secondChain) {
 					for (TaskiterGraphNode from : *(chain._lastChain)) {
-						boost::add_edge(from->getVertex(), task->getVertex(), prop, _graph);
+						boost::add_edge(from->getUpdatedVertex(), task->getUpdatedVertex(), prop, _graph);
 						// task->apply(visitor);
 					}
 				}
@@ -317,7 +319,7 @@ private:
 				// Now from the previous to the first
 				for (TaskiterGraphNode task : chain._firstChain) {
 					for (TaskiterGraphNode from : *(chain._prevChain)) {
-						boost::add_edge(from->getVertex(), task->getVertex(), prop, _graph);
+						boost::add_edge(from->getUpdatedVertex(), task->getUpdatedVertex(), prop, _graph);
 						// task->apply(visitor);
 					}
 				}
@@ -374,14 +376,32 @@ private:
 		}
 	}
 
+	inline void resetAllNodes()
+	{
+		const size_t steppedIts = _singleStepIterations;
+
+		forEachParallel([steppedIts](TaskMetadata *t) {
+			if (t->canBeWokenUp())
+				t->increaseWakeUpCount(1);
+
+			t->applyDelayedChanges();
+
+			if (t->getGroup()) {
+				t = t->getGroup();
+				t->setIterationCount(t->getParent()->getIterationCount() - steppedIts + 1);
+			}
+
+			getNodeFromTask(t)->updateNode();
+			t->increasePredecessors();
+			t->clearOriginalPredecessorCount();
+		}, true);
+	}
+
 	inline void increaseAllPredecessorsParallel()
 	{
 		forEachParallel([](TaskMetadata *t) {
 			if (t->canBeWokenUp())
 				t->increaseWakeUpCount(1);
-
-			if (t->getGroup())
-				t = t->getGroup();
 
 			t->increasePredecessors();
 			t->clearOriginalPredecessorCount();
@@ -427,7 +447,7 @@ private:
 		// Now, incorporate delayed edges for closing reductions
 		for (TaskiterGraphEdge &edge : _edges) {
 			if (edge._from != edge._to) {
-				boost::add_edge(edge._from->getVertex(), edge._to->getVertex(), prop, _graph);
+				boost::add_edge(edge._from->getUpdatedVertex(), edge._to->getUpdatedVertex(), prop, _graph);
 				// edge._to->apply(crossIterationVisitor);
 			}
 		}
@@ -528,19 +548,9 @@ private:
 	void communicationPriorityPropagation();
 	void granularityTuning();
 
-	inline TaskiterNode *getNodeFromTask(TaskMetadata *task)
-	{
-		assert(task);
-		TaskiterNode *node;
-		if (task->isTaskloop())
-			node = static_cast<TaskiterNode *>(static_cast<TaskiterChildLoopMetadata *>(task));
-		else if (task->isGroup())
-			node = static_cast<TaskiterNode *>(static_cast<TaskGroupMetadata *>(task));
-		else
-			node = static_cast<TaskiterNode *>(static_cast<TaskiterChildMetadata *>(task));
-
-		return node;
-	}
+	TaskGroupMetadata *getEmptyGroupTask(TaskMetadata *parent);
+	void graphTransformFront(graph_t &g, TaskMetadata *parent, uint64_t us);
+	void graphTransformSequential(graph_t &g, TaskMetadata *parent);
 
 	template <typename Processor>
 	inline void applySuccessorsStd(TaskiterGraphNode node,
@@ -657,16 +667,6 @@ private:
 	// and schedule the rest
 	inline void setTaskDegree()
 	{
-		// First, increase predecessors for every task
-		// increaseAllPredecessorsParallel();
-
-		// TaskingAPI::taskWait();
-
-		// updatePredecessorCountsForAllEdges(_graph);
-
-		// The previous two operations are done in parallel
-		// TaskingAPI::taskWait();
-
 		if (_lastControlTask == nullptr) {
 			// Close the dependency loop normally
 			closeDependencyLoop();
@@ -691,6 +691,12 @@ private:
 			if (_lastControlTask) {
 				insertControlTask(_lastControlTask, true);
 			}
+
+			// Prevent task removal while processing
+			forEachParallel([](TaskMetadata *t) {
+				t->increaseRemovalBlockingCount();
+			}, true);
+
 			_graphCpy = _graph;
 		}
 
@@ -745,22 +751,6 @@ private:
 
 		if (_numaScheduling.getValue() || _criticalPathTracking.getValue() ||
 			_communcationPriority.getValue() || _smartIS.getValue()) {
-			// We'll do the optimization in an offloaded task, but we need to block the existing
-			// taskiter tasks from disappearing while we optimize.
-			const bool willPostProcess = _communcationPriority.getValue() || _smartIS.getValue();
-			forEachParallel([willPostProcess, this](TaskMetadata *t) {
-				t->increaseRemovalBlockingCount();
-
-				// Wait also for the post-process actions
-				if (willPostProcess) {
-					t->increaseRemovalBlockingCount();
-					if (_communcationPriority.getValue()) {
-						t->setPriority(INT_MAX);
-						t->applyDelayedChanges();
-					}
-				}
-			});
-
 			if (_numaScheduling.getValue())
 				localitySchedulingMovePagesSimple();
 
@@ -768,14 +758,7 @@ private:
 			if (_criticalPathTracking.getValue())
 				prioritizeCriticalPath();
 
-			TaskingAPI::taskWait();
-
-			forEachParallel([](TaskMetadata *t) {
-				if (t->decreaseRemovalBlockingCount())
-					TaskFinalization::disposeTask(t);
-			});
-
-			TaskingAPI::taskWait();
+			// TaskingAPI::taskWait();
 		}
 	}
 
@@ -789,15 +772,31 @@ private:
 			if (_smartIS.getValue())
 				immediateSuccessorProcess();
 
-			forEachParallel([](TaskMetadata *t) {
-				if (t->decreaseRemovalBlockingCount())
-					TaskFinalization::disposeTask(t);
-			});
-
-			TaskingAPI::taskWait();
+			//
 		}
 
-		_status = ProcessingDone;
+		forEachParallel([](TaskMetadata *t) {
+			if (t->decreaseRemovalBlockingCount())
+				TaskFinalization::disposeTask(t);
+		}, true);
+
+		TaskingAPI::taskWait();
+
+		TaskiterProcessingStatus status = _status.load();
+		while (status != Cancelled && !_status.compare_exchange_weak(status, ProcessingDone));
+
+		// Oops, we finished executing while processing
+		if (status == Cancelled)
+			cancelWhileProcessing();
+	}
+
+	inline void cancelWhileProcessing()
+	{
+		for (TaskiterNode *g : _groups) {
+			TaskMetadata *taskToDelete = g->getTask();
+			taskToDelete->markAsFinished();
+			TaskFinalization::disposeTask(taskToDelete);
+		}
 	}
 
 	friend class TaskiterDelegationQueue;
@@ -977,25 +976,30 @@ public:
 
 	inline bool isProcessed() const
 	{
-		return _status == Processed;
+		return _status.load(std::memory_order_relaxed) == Processed;
 	}
 
 	inline bool isProcessing() const
 	{
-		return _status == Processing || _status == ProcessingDone;
+		TaskiterProcessingStatus status = _status.load(std::memory_order_relaxed);
+		return status == Processing || status == ProcessingDone;
 	}
 
 	inline bool hasFinishedProcessing() const
 	{
-		return _status == ProcessingDone;
+		return _status.load(std::memory_order_relaxed) == ProcessingDone;
 	}
 
 	inline void executedOneIteration()
 	{
-		// This may be racy but it's not terrible
 		if (hasFinishedProcessing()) {
 			_status = Processed;
-			increaseAllPredecessorsParallel();
+
+			TaskMetadata *parent = _tasks[0][0]->getTask()->getParent();
+			parent->increaseWakeUpCount(_groups.size());
+			_numTasks += _groups.size();
+
+			resetAllNodes();
 			TaskingAPI::taskWait();
 
 			updatePredecessorCountsForAllEdges(_graph);
@@ -1051,6 +1055,37 @@ public:
 	{
 		return _singleStepIterations;
 	}
+
+	inline void notifyFinalizationProcessing()
+	{
+		// This function is called if we overflow single step iterations, and is meant to notify the processing thread
+		// about the event.
+		// We synchronize through the _status field.
+
+		TaskiterProcessingStatus oldStatus = _status.load();
+		while (!_status.compare_exchange_weak(oldStatus, Cancelled));
+
+		assert(oldStatus == Processing || oldStatus == ProcessingDone);
+
+		if (oldStatus == ProcessingDone) {
+			cancelWhileProcessing();
+		}
+	}
+
+	static inline TaskiterNode *getNodeFromTask(TaskMetadata *task)
+	{
+		assert(task);
+		TaskiterNode *node;
+		if (task->isTaskloop())
+			node = static_cast<TaskiterNode *>(static_cast<TaskiterChildLoopMetadata *>(task));
+		else if (task->isGroup())
+			node = static_cast<TaskiterNode *>(static_cast<TaskGroupMetadata *>(task));
+		else
+			node = static_cast<TaskiterNode *>(static_cast<TaskiterChildMetadata *>(task));
+
+		return node;
+	}
+
 };
 
 #endif // TASKITER_GRAPH_HPP

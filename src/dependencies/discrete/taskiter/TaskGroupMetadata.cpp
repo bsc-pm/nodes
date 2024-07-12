@@ -73,10 +73,4 @@ void TaskGroupMetadata::mergeWithGroup(TaskGroupMetadata *group)
 {
 	for (TaskiterNode *n : group->_tasksInGroup)
 		addTask(n);
-
-	// Remove the group?
-	group->markAsFinished();
-	[[maybe_unused]] bool ready = group->getParent()->finishChild();
-	assert(!ready);
-	TaskFinalization::disposeTask(group);
 }
