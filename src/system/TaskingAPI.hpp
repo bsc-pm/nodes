@@ -27,8 +27,8 @@ public:
 		size_t lowerBound,
 		size_t upperBound,
 		size_t grainSize,
-		std::function<void(size_t, size_t)> function,
-		std::function<void()> completionCallback,
+		const std::function<void(size_t, size_t)> &function,
+		const std::function<void()> &completionCallback,
 		bool fromUserCode = false
 	);
 

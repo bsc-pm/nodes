@@ -23,6 +23,18 @@ ConfigVariable<bool> TaskingAPI::_enableInternalTasking("runtime.enable_internal
 struct TaskloopArgs {
 	std::function<void(size_t, size_t)> _function;
 	std::function<void()> _completionCallback;
+
+	TaskloopArgs() :
+		_function(),
+		_completionCallback()
+	{ }
+
+	TaskloopArgs(const TaskloopArgs &) = default;
+
+	TaskloopArgs(std::function<void(size_t, size_t)> const &f, std::function<void()> const &c) :
+		_function(f),
+		_completionCallback(c)
+	{}
 };
 
 static void runTaskLoop(void *args, void *bounds, nanos6_address_translation_entry_t *)
@@ -42,8 +54,7 @@ static void duplicateTaskloopArgsBlock(const void *originalArgsBlock, void **arg
 {
 	assert(*argsBlock != nullptr);
 	const TaskloopArgs &originalArgs = *((TaskloopArgs *) originalArgsBlock);
-	TaskloopArgs &newArgs = *((TaskloopArgs *) *argsBlock);
-	newArgs = originalArgs;
+	new ((TaskloopArgs *) *argsBlock) TaskloopArgs(originalArgs);
 }
 
 static inline void registerTaskloopInfoIfNeeded()
@@ -87,8 +98,8 @@ void TaskingAPI::taskLoop(
 	size_t lowerBound,
 	size_t upperBound,
 	size_t grainSize,
-	std::function<void(size_t, size_t)> function,
-	std::function<void()> completionCallback,
+	const std::function<void(size_t, size_t)> &function,
+	const std::function<void()> &completionCallback,
 	bool fromUserCode)
 {
 	if (upperBound == lowerBound)
@@ -114,8 +125,7 @@ void TaskingAPI::taskLoop(
 	assert(task != nullptr);
 	assert(args != nullptr);
 
-	args->_function = function;
-	args->_completionCallback = completionCallback;
+	new (args) TaskloopArgs(function, completionCallback);
 
 	// Submit the task
 	nanos6_submit_task(task);

@@ -116,6 +116,14 @@ class TaskiterNode {
 		}, _variant);
 	}
 
+	ReductionInfo *getReductionInfo()
+	{
+		return std::visit(overloaded {
+			[](auto) { return (ReductionInfo *) nullptr; },
+			[](ReductionInfo *arg) { return arg; }
+		}, _variant);
+	}
+
 	virtual ~TaskiterNode() = default;
 };
 

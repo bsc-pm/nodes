@@ -380,7 +380,7 @@ private:
 	{
 		const size_t steppedIts = _singleStepIterations;
 
-		forEachParallel([steppedIts](TaskMetadata *t) {
+		forEachParallel([this, steppedIts](TaskMetadata *t) {
 			if (t->canBeWokenUp())
 				t->increaseWakeUpCount(1);
 
@@ -395,6 +395,11 @@ private:
 			t->increasePredecessors();
 			t->clearOriginalPredecessorCount();
 		}, true);
+
+		forEachReductionParallel([](ReductionInfo *r) {
+			r->clearOriginalRegisteredAccesses();
+			r->reinitialize();
+		});
 	}
 
 	inline void increaseAllPredecessorsParallel()
@@ -406,6 +411,11 @@ private:
 			t->increasePredecessors();
 			t->clearOriginalPredecessorCount();
 		}, true);
+
+		forEachReductionParallel([](ReductionInfo *r) {
+			r->clearOriginalRegisteredAccesses();
+			r->reinitialize();
+		});
 	}
 
 	inline void updatePredecessorCountsForAllEdges(graph_t &graph)
@@ -676,11 +686,6 @@ private:
 		}
 
 		addDelayedReductionEdges();
-
-		if (_printGraph.getValue()) {
-			std::ofstream dot("g.dot");
-			boost::write_graphviz(dot, _graph);
-		}
 	}
 
 	inline void launchOneIteration(bool first = true)
@@ -781,6 +786,11 @@ private:
 		}, true);
 
 		TaskingAPI::taskWait();
+
+		if (_printGraph.getValue()) {
+			std::ofstream dot("g.dot");
+			boost::write_graphviz(dot, _graph);
+		}
 
 		TaskiterProcessingStatus status = _status.load();
 		while (status != Cancelled && !_status.compare_exchange_weak(status, ProcessingDone));
@@ -887,7 +897,8 @@ private:
 
 	// Do something for each task in the graph
 	// Do not let reference captures of fn get out of scope before this has finished
-	inline void forEachParallel(std::function<void(TaskMetadata *)> fn, bool includeControl = false) const
+	template<typename Processor>
+	inline void forEachParallel(Processor const &fn, bool includeControl = false) const
 	{
 		for (size_t j = 0; j < _tasks.size(); ++j) {
 			TaskingAPI::taskLoop(0, _tasks[j].size(), _parallelChunkSize, [this, fn, j] (size_t i_start, size_t i_end) {
@@ -901,6 +912,15 @@ private:
 			for (TaskiterNode * task : _controlTasks)
 				fn(task->getTask());
 		}
+	}
+
+	template<typename Processor>
+	inline void forEachReductionParallel(Processor const &fn) const
+	{
+		TaskingAPI::taskLoop(0, _reductions.size(), _parallelChunkSize, [this, fn] (size_t i_start, size_t i_end) {
+			for (size_t i = i_start; i < i_end; ++i)
+				fn(_reductions[i]->getReductionInfo());
+		}, [](){}, false);
 	}
 
 public:

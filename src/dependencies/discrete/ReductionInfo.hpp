@@ -104,6 +104,11 @@ public:
 		++_originalAccesses;
 	}
 
+	inline void clearOriginalRegisteredAccesses()
+	{
+		_originalAccesses = 0;
+	}
+
 	inline bool incrementUnregisteredAccesses()
 	{
 		assert(_registeredAccesses > 0);
