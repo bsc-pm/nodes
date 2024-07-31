@@ -4,10 +4,10 @@
 
 ACLOCAL_AMFLAGS = -I m4
 
-AM_CPPFLAGS = -I$(srcdir)/api -I$(top_srcdir)/src -I$(builddir)/src -DINSTALLED_CONFIG_DIR=\"$(datadir)\"
+AM_CPPFLAGS = -I$(srcdir)/api -I$(top_srcdir)/src -I$(builddir)/src
 AM_CXXFLAGS = -I$(srcdir)/api -I$(top_srcdir)/src -I$(builddir)/src
 AM_CFLAGS   = -I$(srcdir)/api -I$(top_srcdir)/src -I$(builddir)/src
-AM_LDFLAGS  = $(PTHREAD_CFLAGS) $(PTHREAD_LIBS) $(nosv_LIBS) $(BOOST_LDFLAGS) $(ovni_LIBS)
+AM_LDFLAGS  = $(asan_LDFLAGS) $(PTHREAD_CFLAGS) $(PTHREAD_LIBS) $(nosv_LIBS) $(BOOST_LDFLAGS) $(ovni_LIBS)
 AM_LIBS     = -lrt -lpthread -lnosv
 
 SUBDIRS = . tests
@@ -183,8 +183,8 @@ dependency_flags = -I$(srcdir)/src/dependencies -I$(srcdir)/src/dependencies/dis
 
 lib_LTLIBRARIES = libnodes.la
 
-libnodes_la_CPPFLAGS = $(AM_CPPFLAGS) $(PTHREAD_CFLAGS) $(nodes_CPPFLAGS) $(nosv_CPPFLAGS) $(BOOST_CPPFLAGS) $(ovni_CPPFLAGS) $(coro_CPPFLAGS)
-libnodes_la_CXXFLAGS = $(AM_CXXFLAGS) $(PTHREAD_CFLAGS) $(nodes_CXXFLAGS) $(nosv_CPPFLAGS) $(ovni_CXXFLAGS) $(coro_CPPFLAGS) $(dependency_flags)
+libnodes_la_CPPFLAGS = $(AM_CPPFLAGS) $(asan_CPPFLAGS) $(PTHREAD_CFLAGS) $(nodes_CPPFLAGS) $(nosv_CPPFLAGS) $(BOOST_CPPFLAGS) $(ovni_CPPFLAGS) $(coro_CPPFLAGS) -DINSTALLED_CONFIG_DIR=\"$(datadir)\"
+libnodes_la_CXXFLAGS = $(AM_CXXFLAGS) $(asan_CXXFLAGS) $(PTHREAD_CFLAGS) $(nodes_CXXFLAGS) $(nosv_CPPFLAGS) $(ovni_CXXFLAGS) $(coro_CPPFLAGS) $(dependency_flags)
 libnodes_la_CFLAGS   = $(AM_CFLAGS) $(PTHREAD_CFLAGS) $(nodes_CFLAGS)
 libnodes_la_LDFLAGS  = $(AM_LDFLAGS)
 libnodes_la_SOURCES  = $(common_sources)

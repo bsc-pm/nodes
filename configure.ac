@@ -47,6 +47,7 @@ else
 AC_SUBST([coro_CPPFLAGS], [-fcoroutines])
 fi
 AC_CHECK_MAIN_WRAPPER_TYPE
+AX_PREPARE_ASAN_FLAGS
 
 # Check for clang++
 SSS_CHECK_NODES_CLANG
