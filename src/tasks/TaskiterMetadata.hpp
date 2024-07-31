@@ -44,6 +44,7 @@ public:
 		_lowerBound(0),
 		_upperBound(0),
 		_unroll(1),
+		_graph(this),
 		_delayedCancelCountdown(0),
 		_delayedCancel(false),
 		_stop(false)

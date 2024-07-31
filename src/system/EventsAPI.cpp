@@ -27,10 +27,6 @@ extern "C" void nanos6_increase_current_task_event_counter(void *, unsigned int 
 	TaskMetadata *metadata = TaskMetadata::getCurrentTask();
 	assert(metadata != nullptr);
 
-	// Mark this task as a potential communication task (TAMPI), which we need for some
-	// optimizations related with the taskiter construct
-	metadata->markAsCommunicationTask();
-
 	if (int err = nosv_increase_event_counter(increment))
 		ErrorHandler::fail("nosv_increase_event_counter failed: ", nosv_get_error_string(err));
 }

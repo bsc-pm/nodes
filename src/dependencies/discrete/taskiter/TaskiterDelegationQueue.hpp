@@ -23,7 +23,8 @@ public:
 		DelegationRequestAddTask,
 		DelegationRequestAddAccess,
 		DelegationRequestUnroll,
-		DelegationRequestProcess
+		DelegationRequestProcess,
+		DelegationRequestCancel
 	};
 
 private:
@@ -45,7 +46,7 @@ private:
 	static ConfigVariable<bool> _offloadRegistration;
 
 public:
-	TaskiterDelegationQueue(TaskiterGraph *parent);
+	TaskiterDelegationQueue(TaskiterGraph *parent, TaskMetadata *parentTaskiter);
 
 	inline ~TaskiterDelegationQueue()
 	{

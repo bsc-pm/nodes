@@ -522,9 +522,11 @@ namespace DataAccessRegistration {
 
 			if (iterationCount > 1) {
 				task->increaseReleaseCount();
-				task->increaseRemovalBlockingCount();
 				task->incrementOriginalPredecessorCount();
 			}
+
+			// No matter what, keep tasks allocated until processing is done
+			task->increaseRemovalBlockingCount();
 		}
 
 		Instrument::exitUnregisterAccesses();
@@ -619,6 +621,10 @@ namespace DataAccessRegistration {
 				graph.executedOneIteration();
 			} else if (taskiter->getIterationCount() > 1) {
 				processTaskIter(taskiter, graph);
+			} else {
+				// Taskiter is cancelled after a single iteration
+				// Clean-up must be done somewhere else
+				graph.notifyFinalizationProcessing();
 			}
 		}
 	}

@@ -91,7 +91,7 @@ private:
 
 	//! Special fields for tasks inside a taskiter
 	//! Original precedessor count
-	int _originalPredecessorCount;
+	std::atomic<int> _originalPredecessorCount;
 
 	//! Iteration count
 	size_t _iterationCount;
@@ -114,9 +114,6 @@ private:
 	//! Grouped task
 	TaskMetadata *_group;
 	TaskMetadata *_delayedGroup;
-
-	//! Detected communication task
-	bool _isCommunicationTask;
 
 	//! Pointer to the last task in the run stack
 	static thread_local nosv_task_t _lastTask;
@@ -169,7 +166,6 @@ public:
 		_delayedAffinity(),
 		_group(nullptr),
 		_delayedGroup(nullptr),
-		_isCommunicationTask(false),
 		_usingCoroutineFrame(false),
 		_hasReduction(false),
 		_task(taskPointer),
@@ -569,17 +565,17 @@ public:
 
 	inline int getOriginalPrecessorCount() const
 	{
-		return _originalPredecessorCount;
+		return _originalPredecessorCount.load(std::memory_order_relaxed);
 	}
 
 	inline void incrementOriginalPredecessorCount()
 	{
-		_originalPredecessorCount++;
+		_originalPredecessorCount.fetch_add(1, std::memory_order_relaxed);
 	}
 
 	inline void clearOriginalPredecessorCount()
 	{
-		_originalPredecessorCount = 0;
+		_originalPredecessorCount.store(0, std::memory_order_relaxed);
 	}
 
 	inline void setIterationCount(size_t count)
@@ -670,12 +666,7 @@ public:
 
 	inline bool isCommunicationTask() const
 	{
-		return _isCommunicationTask;
-	}
-
-	inline void markAsCommunicationTask()
-	{
-		_isCommunicationTask = true;
+		return nosv_task_had_events(getTaskHandle());
 	}
 
 	inline void setPriorityDelta(int delta)

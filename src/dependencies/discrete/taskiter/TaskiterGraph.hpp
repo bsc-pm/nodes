@@ -141,6 +141,7 @@ private:
 	Container::unordered_map<access_address_t, TaskiterGraphAccessChain> _bottomMap;
 	TaskiterDelegationQueue _delegationQueue;
 	TaskMetadata *_lastControlTask;
+	TaskMetadata *_parentTaskiter;
 
 	static const size_t _parallelChunkSize = 32768;
 
@@ -291,9 +292,6 @@ private:
 			// Note that if chain._secondChain.empty(), the first and last chains are the same, and in the case for
 			// IN / CONCURRENT, this means no dependencies.
 
-			// TODO: Does this correctly work with reductions?
-			// Clearly not
-
 			if (chain._firstChainType != chain._lastChainType ||
 				chain._firstChainType == WRITE_ACCESS_TYPE ||
 				chain._firstChainType == READWRITE_ACCESS_TYPE ||
@@ -301,7 +299,6 @@ private:
 				for (TaskiterGraphNode task : chain._firstChain) {
 					for (TaskiterGraphNode from : *(chain._lastChain)) {
 						boost::add_edge(from->getUpdatedVertex(), task->getUpdatedVertex(), prop, _graph);
-						// task->apply(visitor);
 					}
 				}
 			} else if (!chain._secondChain.empty()) {
@@ -312,7 +309,6 @@ private:
 				for (TaskiterGraphNode task : chain._secondChain) {
 					for (TaskiterGraphNode from : *(chain._lastChain)) {
 						boost::add_edge(from->getUpdatedVertex(), task->getUpdatedVertex(), prop, _graph);
-						// task->apply(visitor);
 					}
 				}
 
@@ -320,7 +316,6 @@ private:
 				for (TaskiterGraphNode task : chain._firstChain) {
 					for (TaskiterGraphNode from : *(chain._prevChain)) {
 						boost::add_edge(from->getUpdatedVertex(), task->getUpdatedVertex(), prop, _graph);
-						// task->apply(visitor);
 					}
 				}
 			}
@@ -463,6 +458,16 @@ private:
 		}
 
 		_edges.clear();
+	}
+
+	inline void cleanupSingleIterationTaskiter()
+	{
+		forEachParallel([] (TaskMetadata *task) {
+			if (task->decreaseRemovalBlockingCount())
+				TaskFinalization::disposeTask(task);
+		}, true);
+
+		TaskingAPI::taskWait();
 	}
 
 	class VisitorSetDegreeCross {
@@ -754,31 +759,22 @@ private:
 		if (_granularityTuning.getValue())
 			granularityTuning();
 
-		if (_numaScheduling.getValue() || _criticalPathTracking.getValue() ||
-			_communcationPriority.getValue() || _smartIS.getValue()) {
-			if (_numaScheduling.getValue())
-				localitySchedulingMovePagesSimple();
+		if (_numaScheduling.getValue())
+			localitySchedulingMovePagesSimple();
 
-			// Prioritize tasks in the critical path
-			if (_criticalPathTracking.getValue())
-				prioritizeCriticalPath();
+		// Prioritize tasks in the critical path
+		if (_criticalPathTracking.getValue())
+			prioritizeCriticalPath();
 
-			// TaskingAPI::taskWait();
-		}
+		// Prioritize communcation tasks
+		if (_communcationPriority.getValue())
+			communicationPriorityPropagation();
 	}
 
 	inline void postProcess()
 	{
-		if (_communcationPriority.getValue() || _smartIS.getValue()) {
-			// Prioritize communcation tasks
-			if (_communcationPriority.getValue())
-				communicationPriorityPropagation();
-
-			if (_smartIS.getValue())
-				immediateSuccessorProcess();
-
-			//
-		}
+		if (_smartIS.getValue())
+			immediateSuccessorProcess();
 
 		forEachParallel([](TaskMetadata *t) {
 			if (t->decreaseRemovalBlockingCount())
@@ -924,13 +920,14 @@ private:
 	}
 
 public:
-	TaskiterGraph() :
+	TaskiterGraph(TaskMetadata *parentTaskiter) :
 		_currentUnroll(0),
 		_numTasks(0),
 		_singleStepIterations(1),
 		_status(Pending),
-		_delegationQueue(this),
-		_lastControlTask(nullptr)
+		_delegationQueue(this, parentTaskiter),
+		_lastControlTask(nullptr),
+		_parentTaskiter(parentTaskiter)
 	{
 		_tasks.emplace_back();
 	}
@@ -1015,7 +1012,7 @@ public:
 		if (hasFinishedProcessing()) {
 			_status = Processed;
 
-			TaskMetadata *parent = _tasks[0][0]->getTask()->getParent();
+			TaskMetadata *parent = _parentTaskiter;
 			parent->increaseWakeUpCount(_groups.size());
 			_numTasks += _groups.size();
 
@@ -1083,12 +1080,20 @@ public:
 		// We synchronize through the _status field.
 
 		TaskiterProcessingStatus oldStatus = _status.load();
-		while (!_status.compare_exchange_weak(oldStatus, Cancelled));
 
-		assert(oldStatus == Processing || oldStatus == ProcessingDone);
+		if (oldStatus == Pending) {
+			// Single-iteration taskiter
+			_delegationQueue.enqueueRequest(DRT::DelegationRequestCancel,
+				nullptr, nullptr);
+		} else {
+			// Cancellation during processing
+			while (!_status.compare_exchange_weak(oldStatus, Cancelled));
 
-		if (oldStatus == ProcessingDone) {
-			cancelWhileProcessing();
+			assert(oldStatus == Processing || oldStatus == ProcessingDone);
+
+			if (oldStatus == ProcessingDone) {
+				cancelWhileProcessing();
+			}
 		}
 	}
 

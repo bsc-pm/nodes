@@ -42,12 +42,12 @@ public:
 				return true;
 			} else {
 				metadata->setGroup(this);
-				task->setUpdatedVertex(getVertex());
+				task->setUpdatedVertex(getUpdatedVertex());
 				_tasksInGroup.push_back(task);
 				this->setElapsedTime(this->getElapsedTime() + metadata->getElapsedTime());
 			}
 		} else {
-			task->setUpdatedVertex(getVertex());
+			task->setUpdatedVertex(getUpdatedVertex());
 			_tasksInGroup.push_back(task);
 		}
 

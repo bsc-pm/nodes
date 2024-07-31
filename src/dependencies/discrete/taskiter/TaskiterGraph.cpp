@@ -111,19 +111,20 @@ void TaskiterGraph::prioritizeCriticalPath()
 }
 
 struct TaskiterGraph::EdgeHash {
-	std::size_t operator()(const graph_t::edge_descriptor &e) const
+	std::size_t operator()(const std::pair<TaskiterGraph::graph_vertex_t, TaskiterGraph::graph_vertex_t> &e) const
 	{
 		std::size_t seed = 0;
-		boost::hash_combine(seed, e.m_source);
-		boost::hash_combine(seed, e.m_target);
+		boost::hash_combine(seed, e.first);
+		boost::hash_combine(seed, e.second);
 		return seed;
 	}
 };
 
 struct TaskiterGraph::EdgeEqual {
-	bool operator()(const graph_t::edge_descriptor &a, const graph_t::edge_descriptor &b) const
+	bool operator()(const std::pair<TaskiterGraph::graph_vertex_t, TaskiterGraph::graph_vertex_t> &a,
+		const std::pair<TaskiterGraph::graph_vertex_t, TaskiterGraph::graph_vertex_t> &b) const
 	{
-		return (a.m_source == b.m_source && a.m_target == b.m_target);
+		return (a.first == b.first && a.second == b.second);
 	}
 };
 
@@ -857,13 +858,18 @@ void TaskiterGraph::graphTransformFront(TaskiterGraph::graph_t &g, TaskMetadata 
 		freed->clear();
 	}
 
+	// This transformation path has a very high change of leaving duplicate edges, so we use edge deduplication
+	std::unordered_set<std::pair<TaskiterGraph::graph_vertex_t, TaskiterGraph::graph_vertex_t>, EdgeHash, EdgeEqual> insertedEdges;
+
 	// Copy the edges back
 	for (boost::tie(ei, eend) = boost::edges(g); ei != eend; ei++) {
 		TaskiterGraph::graph_t::edge_descriptor e = *ei;
 		TaskiterGraph::graph_vertex_t from = equivalence[e.m_source];
 		TaskiterGraph::graph_vertex_t to = equivalence[e.m_target];
-		if (from != to)
+		if (from != to && insertedEdges.find(std::make_pair(from, to)) == insertedEdges.end()) {
+			insertedEdges.insert(std::make_pair(from, to));
 			boost::add_edge(from, to, transformedGraph);
+		}
 	}
 
 #undef ACUM_TIME
@@ -878,7 +884,7 @@ void TaskiterGraph::granularityTuning()
 	// Then, "Front", which aggregates tasks in the same DAG depth with other similar ones
 	// Lastly, "Depth Front", which is a little bit more complex
 
-	TaskMetadata *parent = _tasks[0][0]->getTask()->getParent();
+	TaskMetadata *parent = _parentTaskiter;
 
 	// Sequential
 	graphTransformSequential(_graph, parent);

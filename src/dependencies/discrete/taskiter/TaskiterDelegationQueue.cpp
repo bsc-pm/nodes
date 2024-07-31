@@ -48,6 +48,9 @@ bool TaskiterDelegationQueue::processOneRequest(DelegationRequest &req)
 			_parent->postProcess();
 			Instrument::exitTaskiterOptimize();
 			return false;
+		case DelegationRequestCancel:
+			_parent->cleanupSingleIterationTaskiter();
+			return false;
 	}
 
 	return true;
@@ -72,16 +75,22 @@ bool TaskiterDelegationQueue::pollingService()
 	return processOutstandingRequests();
 }
 
-TaskiterDelegationQueue::TaskiterDelegationQueue(TaskiterGraph *parent) :
+TaskiterDelegationQueue::TaskiterDelegationQueue(TaskiterGraph *parent, TaskMetadata *parentTaskiter) :
 	_queue(65536),
 	_parent(parent)
 {
+	// Prevent deletion while running
+	parentTaskiter->increaseRemovalBlockingCount();
+
 	// Spawn a polling task to process requests
 	if (_offloadRegistration.getValue()) {
-		parent->spawnLambda([this]() {
+		parent->spawnLambda([this, parentTaskiter]() {
 			while (pollingService()) {
 				nanos6_wait_for(100);
 			}
+
+			if (parentTaskiter->decreaseRemovalBlockingCount())
+				TaskFinalization::disposeTask(parentTaskiter);
 		}, [](){}, "Taskiter Offload", true);
 	}
 }
