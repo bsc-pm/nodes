@@ -146,7 +146,7 @@ private:
 	static const size_t _parallelChunkSize = 32768;
 
 	graph_t _graph;
-	graph_t _graphCpy;
+	graph_t _graphProcessed;
 
 	enum TaskiterProcessingStatus {
 		Pending,
@@ -223,7 +223,7 @@ private:
 		// At this point, we have n control tasks, each of one depending on tasks from their respective iterations.
 		// Now, we have to add cross-iteration edges
 
-		boost::property_map<graph_t, boost::vertex_name_t>::type nodemap = boost::get(boost::vertex_name_t(), _graph);
+		boost::property_map<graph_t, boost::vertex_name_t>::type nodemap = boost::get(boost::vertex_name_t(), _graphProcessed);
 		EdgeProperty propsTrue(true);
 		EdgeProperty propsFalse(false);
 		VisitorSetDegree visitor;
@@ -234,7 +234,7 @@ private:
 
 			for (TaskiterNode *task : _tasks[it]) {
 				graph_vertex_t vertex = task->getUpdatedVertex();
-				boost::add_edge(controlVertex, vertex, propsTrue, _graph);
+				boost::add_edge(controlVertex, vertex, propsTrue, _graphProcessed);
 				TaskiterGraphNode node = boost::get(nodemap, vertex);
 				// node->apply(visitor);
 			}
@@ -244,12 +244,12 @@ private:
 				// There is a next control task
 				TaskiterNode *nextControlTask = _controlTasks[it + 1];
 				graph_vertex_t nextControlVertex = nextControlTask->getUpdatedVertex();
-				boost::add_edge(controlVertex, nextControlVertex, propsFalse, _graph);
+				boost::add_edge(controlVertex, nextControlVertex, propsFalse, _graphProcessed);
 				// nextControlTask->apply(visitor);
 			} else if (it > 0) {
 				TaskiterNode *nextControlTask = _controlTasks[0];
 				graph_vertex_t nextControlVertex = nextControlTask->getUpdatedVertex();
-				boost::add_edge(controlVertex, nextControlVertex, propsTrue, _graph);
+				boost::add_edge(controlVertex, nextControlVertex, propsTrue, _graphProcessed);
 				// nextControlTask->apply(visitor);
 			}
 		}
@@ -298,7 +298,7 @@ private:
 				chain._firstChainType == COMMUTATIVE_ACCESS_TYPE) {
 				for (TaskiterGraphNode task : chain._firstChain) {
 					for (TaskiterGraphNode from : *(chain._lastChain)) {
-						boost::add_edge(from->getUpdatedVertex(), task->getUpdatedVertex(), prop, _graph);
+						boost::add_edge(from->getUpdatedVertex(), task->getUpdatedVertex(), prop, _graphProcessed);
 					}
 				}
 			} else if (!chain._secondChain.empty()) {
@@ -308,14 +308,14 @@ private:
 				// From the last chain to the second one
 				for (TaskiterGraphNode task : chain._secondChain) {
 					for (TaskiterGraphNode from : *(chain._lastChain)) {
-						boost::add_edge(from->getUpdatedVertex(), task->getUpdatedVertex(), prop, _graph);
+						boost::add_edge(from->getUpdatedVertex(), task->getUpdatedVertex(), prop, _graphProcessed);
 					}
 				}
 
 				// Now from the previous to the first
 				for (TaskiterGraphNode task : chain._firstChain) {
 					for (TaskiterGraphNode from : *(chain._prevChain)) {
-						boost::add_edge(from->getUpdatedVertex(), task->getUpdatedVertex(), prop, _graph);
+						boost::add_edge(from->getUpdatedVertex(), task->getUpdatedVertex(), prop, _graphProcessed);
 					}
 				}
 			}
@@ -452,7 +452,7 @@ private:
 		// Now, incorporate delayed edges for closing reductions
 		for (TaskiterGraphEdge &edge : _edges) {
 			if (edge._from != edge._to) {
-				boost::add_edge(edge._from->getUpdatedVertex(), edge._to->getUpdatedVertex(), prop, _graph);
+				boost::add_edge(edge._from->getUpdatedVertex(), edge._to->getUpdatedVertex(), prop, _graphProcessed);
 				// edge._to->apply(crossIterationVisitor);
 			}
 		}
@@ -573,7 +573,7 @@ private:
 		VisitorApplySuccessor<Processor> &visitor)
 	{
 		graph_vertex_t vertex = node->getVertex();
-		graph_t &graph = isProcessed() ? _graph : _graphCpy;
+		graph_t &graph = isProcessed() ? _graphProcessed : _graph;
 
 		graph_t::out_edge_iterator ei, eend;
 		boost::property_map<graph_t, boost::edge_name_t>::type edgemap = boost::get(boost::edge_name_t(), graph);
@@ -597,7 +597,7 @@ private:
 		VisitorApplySuccessor<Processor> &visitor)
 	{
 		graph_vertex_t vertex = node->getVertex();
-		graph_t &graph = isProcessed() ? _graph : _graphCpy;
+		graph_t &graph = isProcessed() ? _graphProcessed : _graph;
 
 		graph_t::out_edge_iterator ei, eend;
 		boost::property_map<graph_t, boost::edge_name_t>::type edgemap = boost::get(boost::edge_name_t(), graph);
@@ -639,7 +639,7 @@ private:
 	{
 		graph_vertex_t vertex = node->getVertex();
 		TaskMetadata *t = node->getTask();
-		graph_t &graph = isProcessed() ? _graph : _graphCpy;
+		graph_t &graph = isProcessed() ? _graphProcessed : _graph;
 
 		int preferredExecutionPlace = t ? t->getLastExecutionCore() : -1;
 
@@ -706,14 +706,12 @@ private:
 			forEachParallel([](TaskMetadata *t) {
 				t->increaseRemovalBlockingCount();
 			}, true);
-
-			_graphCpy = _graph;
 		}
 
 		increaseAllPredecessorsParallel();
 		TaskingAPI::taskWait();
 
-		updatePredecessorCountsForAllEdges(_graphCpy);
+		updatePredecessorCountsForAllEdges(_graph);
 		TaskingAPI::taskWait();
 
 		submitProcessedGraph();
@@ -746,12 +744,14 @@ private:
 
 	inline void process()
 	{
+		_graphProcessed = _graph;
+
 		// Close leftover reduction chains
 		closeLeftoverReductionChains();
 
 		if (_printGraph.getValue()) {
 			std::ofstream dot("before.dot");
-			boost::write_graphviz(dot, _graph);
+			boost::write_graphviz(dot, _graphProcessed);
 		}
 
 		// Then, perform granularity tuning. This step also alters the number of vertices and edges, so it has to be done
@@ -785,7 +785,7 @@ private:
 
 		if (_printGraph.getValue()) {
 			std::ofstream dot("g.dot");
-			boost::write_graphviz(dot, _graph);
+			boost::write_graphviz(dot, _graphProcessed);
 		}
 
 		TaskiterProcessingStatus status = _status.load();
@@ -1019,7 +1019,7 @@ public:
 			resetAllNodes();
 			TaskingAPI::taskWait();
 
-			updatePredecessorCountsForAllEdges(_graph);
+			updatePredecessorCountsForAllEdges(_graphProcessed);
 			TaskingAPI::taskWait();
 
 			submitProcessedGraph();

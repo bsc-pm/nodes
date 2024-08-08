@@ -74,19 +74,19 @@ void TaskiterGraph::prioritizeCriticalPath()
 	// The first version just assumes every task takes one second.
 	// Then, we will add time tracking and take that into account.
 
-	boost::property_map<graph_t, boost::vertex_name_t>::type nodemap = boost::get(boost::vertex_name_t(), _graph);
+	boost::property_map<graph_t, boost::vertex_name_t>::type nodemap = boost::get(boost::vertex_name_t(), _graphProcessed);
 	std::unordered_map<graph_vertex_t, int> priorityMap;
 	std::vector<graph_vertex_t> reverseTopological;
 	graph_t::out_edge_iterator ei, eend;
 
-	boost::topological_sort(_graph, std::back_inserter(reverseTopological));
+	boost::topological_sort(_graphProcessed, std::back_inserter(reverseTopological));
 
 	for (graph_vertex_t vertex : reverseTopological) {
 		int maxPriority = -1;
 
-		for (boost::tie(ei, eend) = boost::out_edges(vertex, _graph); ei != eend; ++ei) {
+		for (boost::tie(ei, eend) = boost::out_edges(vertex, _graphProcessed); ei != eend; ++ei) {
 			graph_t::edge_descriptor e = *ei;
-			graph_vertex_t to = boost::target(e, _graph);
+			graph_vertex_t to = boost::target(e, _graphProcessed);
 
 			int successorPriority = priorityMap.at(to);
 			if (successorPriority > maxPriority)
@@ -136,7 +136,7 @@ static inline void *alignToPageBoundary(void *address, size_t pageSize)
 void TaskiterGraph::localitySchedulingMovePages()
 {
 	// Set up data structures
-	const int vertices = boost::num_vertices(_graph);
+	const int vertices = boost::num_vertices(_graphProcessed);
 	int clusters = nosv_get_num_numa_nodes();
 	assert(clusters > 0);
 
@@ -164,7 +164,7 @@ void TaskiterGraph::localitySchedulingMovePages()
 	const graph_vertex_t NO_TASK = (graph_vertex_t)-1;
 	int initialPriority = vertices;
 
-	boost::property_map<graph_t, boost::vertex_name_t>::type nodemap = boost::get(boost::vertex_name_t(), _graph);
+	boost::property_map<graph_t, boost::vertex_name_t>::type nodemap = boost::get(boost::vertex_name_t(), _graphProcessed);
 
 	std::vector<std::vector<uint64_t>> numaScores(vertices, std::vector<uint64_t>(clusters));
 
@@ -205,7 +205,7 @@ void TaskiterGraph::localitySchedulingMovePages()
 	}
 
 	graph_t::vertex_iterator vi, vend;
-	for (boost::tie(vi, vend) = boost::vertices(_graph); vi != vend; vi++) {
+	for (boost::tie(vi, vend) = boost::vertices(_graphProcessed); vi != vend; vi++) {
 		graph_vertex_t v = *vi;
 		TaskiterGraphNode node = boost::get(nodemap, v);
 		TaskMetadata *task = node->getTask();
@@ -224,7 +224,7 @@ void TaskiterGraph::localitySchedulingMovePages()
 		}
 
 		int bestNumaNode = std::distance(numaScores[v].begin(), std::max_element(numaScores[v].begin(), numaScores[v].end()));
-		predecessors[v] = boost::in_degree(v, _graph);
+		predecessors[v] = boost::in_degree(v, _graphProcessed);
 		if (!predecessors[v]) {
 			readyTasks[bestNumaNode].push_back(v);
 			nReadyTasks++;
@@ -315,8 +315,8 @@ void TaskiterGraph::localitySchedulingMovePages()
 
 			// Now, "release" deps
 			graph_t::out_edge_iterator ei, eend;
-			for (boost::tie(ei, eend) = boost::out_edges(v, _graph); ei != eend; ei++) {
-				graph_vertex_t target = boost::target(*ei, _graph);
+			for (boost::tie(ei, eend) = boost::out_edges(v, _graphProcessed); ei != eend; ei++) {
+				graph_vertex_t target = boost::target(*ei, _graphProcessed);
 				int remaining = --predecessors[target];
 				assert(remaining >= 0);
 
@@ -333,7 +333,7 @@ void TaskiterGraph::localitySchedulingMovePages()
 void TaskiterGraph::localitySchedulingMovePagesSimple()
 {
 	// Set up data structures
-	const int vertices = boost::num_vertices(_graph);
+	const int vertices = boost::num_vertices(_graphProcessed);
 	int clusters = nosv_get_num_numa_nodes();
 	assert(clusters > 0);
 
@@ -357,7 +357,7 @@ void TaskiterGraph::localitySchedulingMovePagesSimple()
 		clustersToSystemNuma.end());
 	clusters = clustersToSystemNuma.size();
 
-	boost::property_map<graph_t, boost::vertex_name_t>::type nodemap = boost::get(boost::vertex_name_t(), _graph);
+	boost::property_map<graph_t, boost::vertex_name_t>::type nodemap = boost::get(boost::vertex_name_t(), _graphProcessed);
 	std::vector<std::vector<uint64_t>> numaScores(vertices, std::vector<uint64_t>(clusters));
 	Container::unordered_map<void *, int> pagesToNodes;
 
@@ -390,7 +390,7 @@ void TaskiterGraph::localitySchedulingMovePagesSimple()
 	}
 
 	graph_t::vertex_iterator vi, vend;
-	for (boost::tie(vi, vend) = boost::vertices(_graph); vi != vend; vi++) {
+	for (boost::tie(vi, vend) = boost::vertices(_graphProcessed); vi != vend; vi++) {
 		graph_vertex_t v = *vi;
 		TaskiterGraphNode node = boost::get(nodemap, v);
 		TaskMetadata *task = node->getTask();
@@ -414,9 +414,9 @@ void TaskiterGraph::localitySchedulingMovePagesSimple()
 
 void TaskiterGraph::communicationPriorityPropagation()
 {
-	boost::property_map<graph_t, boost::vertex_name_t>::type nodemap = boost::get(boost::vertex_name_t(), _graph);
-	boost::property_map<graph_t, boost::vertex_name_t>::type nodemapCyclic = boost::get(boost::vertex_name_t(), _graph);
-	boost::property_map<graph_t, boost::edge_name_t>::type edgemap = boost::get(boost::edge_name_t(), _graph);
+	boost::property_map<graph_t, boost::vertex_name_t>::type nodemap = boost::get(boost::vertex_name_t(), _graphProcessed);
+	boost::property_map<graph_t, boost::vertex_name_t>::type nodemapCyclic = boost::get(boost::vertex_name_t(), _graphProcessed);
+	boost::property_map<graph_t, boost::edge_name_t>::type edgemap = boost::get(boost::edge_name_t(), _graphProcessed);
 	std::unordered_map<graph_vertex_t, int> priorityMap;
 	std::vector<graph_vertex_t> reverseTopological;
 	graph_t::out_edge_iterator ei, eend;
@@ -425,7 +425,7 @@ void TaskiterGraph::communicationPriorityPropagation()
 	// Using a reverse topological sorts serves to make a single pass through the graph
 	// We assign maximum priority to communications, then pass ones less priority to anyone else
 
-	boost::topological_sort(_graph, std::back_inserter(reverseTopological));
+	boost::topological_sort(_graphProcessed, std::back_inserter(reverseTopological));
 	int minNonZeroPriority = INT_MAX;
 	bool firstIt = true;
 
@@ -442,9 +442,9 @@ void TaskiterGraph::communicationPriorityPropagation()
 			}
 
 			if (!maxPriority) {
-				for (boost::tie(ei, eend) = boost::out_edges(vertex, _graph); ei != eend; ++ei) {
+				for (boost::tie(ei, eend) = boost::out_edges(vertex, _graphProcessed); ei != eend; ++ei) {
 					graph_t::edge_descriptor e = *ei;
-					graph_vertex_t to = boost::target(e, _graph);
+					graph_vertex_t to = boost::target(e, _graphProcessed);
 
 					int successorPriority = priorityMap.at(to);
 					if (successorPriority > maxPriority)
@@ -478,18 +478,18 @@ void TaskiterGraph::communicationPriorityPropagation()
 
 		// Propagate priorities to next iteration
 		graph_t::vertex_iterator vi, vend;
-		for (boost::tie(vi, vend) = boost::vertices(_graph); vi != vend; vi++) {
+		for (boost::tie(vi, vend) = boost::vertices(_graphProcessed); vi != vend; vi++) {
 			graph_vertex_t vertex = *vi;
 			TaskiterGraphNode node = boost::get(nodemapCyclic, vertex);
 			TaskMetadata *task = node->getTask();
 
 			int maxPriority = 0;
-			for (boost::tie(ei, eend) = boost::out_edges(vertex, _graph); ei != eend; ++ei) {
+			for (boost::tie(ei, eend) = boost::out_edges(vertex, _graphProcessed); ei != eend; ++ei) {
 				graph_t::edge_descriptor e = *ei;
 				bool edgeCrossIteration = boost::get(edgemap, e);
 				if (edgeCrossIteration) {
 					// Try to propagate priority accross one iteration barrier.
-					graph_vertex_t to = boost::target(e, _graph);
+					graph_vertex_t to = boost::target(e, _graphProcessed);
 
 					int successorPriority = priorityMap.at(to);
 					if (successorPriority > maxPriority)
@@ -518,14 +518,14 @@ void TaskiterGraph::communicationPriorityPropagation()
 void TaskiterGraph::immediateSuccessorProcess()
 {
 	// Explore the dependencies of a task on its successors, select out -> in edges as IS
-	boost::property_map<graph_t, boost::vertex_name_t>::type nodemapCyclic = boost::get(boost::vertex_name_t(), _graph);
-	boost::property_map<graph_t, boost::edge_name_t>::type edgemap = boost::get(boost::edge_name_t(), _graph);
+	boost::property_map<graph_t, boost::vertex_name_t>::type nodemapCyclic = boost::get(boost::vertex_name_t(), _graphProcessed);
+	boost::property_map<graph_t, boost::edge_name_t>::type edgemap = boost::get(boost::edge_name_t(), _graphProcessed);
 	graph_t::out_edge_iterator ei, eend;
 
 	std::vector<void *> outAccesses;
 
 	graph_t::vertex_iterator vi, vend;
-	for (boost::tie(vi, vend) = boost::vertices(_graph); vi != vend; vi++) {
+	for (boost::tie(vi, vend) = boost::vertices(_graphProcessed); vi != vend; vi++) {
 		graph_vertex_t vertex = *vi;
 		TaskiterGraphNode node = boost::get(nodemapCyclic, vertex);
 		TaskMetadata *task = node->getTask();
@@ -541,9 +541,9 @@ void TaskiterGraph::immediateSuccessorProcess()
 
 		std::sort(outAccesses.begin(), outAccesses.end());
 
-		for (boost::tie(ei, eend) = boost::out_edges(vertex, _graph); ei != eend; ++ei) {
+		for (boost::tie(ei, eend) = boost::out_edges(vertex, _graphProcessed); ei != eend; ++ei) {
 			graph_t::edge_descriptor e = *ei;
-			graph_vertex_t to = boost::target(e, _graph);
+			graph_vertex_t to = boost::target(e, _graphProcessed);
 
 			TaskiterGraphNode nodeTo = boost::get(nodemapCyclic, to);
 			TaskMetadata *taskTo = nodeTo->getTask();
@@ -887,22 +887,22 @@ void TaskiterGraph::granularityTuning()
 	TaskMetadata *parent = _parentTaskiter;
 
 	// Sequential
-	graphTransformSequential(_graph, parent);
+	graphTransformSequential(_graphProcessed, parent);
 
 #if PRINT_TASKITER_GRAPH
 	if (_printGraph.getValue()) {
 		std::ofstream dot("after-seq.dot");
-		boost::write_graphviz(dot, _graph);
+		boost::write_graphviz(dot, _graphProcessed);
 	}
 #endif
 
 	// Front
-	graphTransformFront(_graph, parent, 1000 /* us minimum task */);
+	graphTransformFront(_graphProcessed, parent, 1000 /* us minimum task */);
 
 #if PRINT_TASKITER_GRAPH
 	if (_printGraph.getValue()) {
 		std::ofstream dot("after-front.dot");
-		boost::write_graphviz(dot, _graph);
+		boost::write_graphviz(dot, _graphProcessed);
 	}
 #endif
 }
