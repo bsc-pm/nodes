@@ -830,7 +830,7 @@ void TaskiterGraph::graphTransformFront(TaskiterGraph::graph_t &g, TaskMetadata 
 					bool deleteNode = group->addTask(node);
 					// IMPORTANT: here we may have merged two groups together.
 					if (deleteNode) {
-						_groups.erase(group);
+						_groups.erase(node);
 						TaskMetadata *taskToDelete = node->getTask();
 						taskToDelete->markAsFinished();
 						TaskFinalization::disposeTask(taskToDelete);
