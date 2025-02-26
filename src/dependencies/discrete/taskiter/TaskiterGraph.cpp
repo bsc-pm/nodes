@@ -27,7 +27,7 @@ ConfigVariable<bool> TaskiterGraph::_communcationPriority("taskiter.opt.prioriti
 ConfigVariable<bool> TaskiterGraph::_smartIS("taskiter.opt.smart_immediate_successor");
 ConfigVariable<bool> TaskiterGraph::_bindTasks("taskiter.opt.bind_last_cpu");
 ConfigVariable<bool> TaskiterGraph::_granularityTuning("taskiter.opt.granularity_tuning");
-ConfigVariable<std::string> TaskiterGraph::_granularityTuningThreshold("taskiter.opt.granularity_tuning_threshold");
+ConfigVariable<uint64_t> TaskiterGraph::_granularityTuningThreshold("taskiter.opt.granularity_tuning_threshold");
 
 //! Args block of spawned lambdas
 struct SpawnedLambdaArgsBlock {
@@ -774,7 +774,7 @@ void TaskiterGraph::graphTransformFront(TaskiterGraph::graph_t &g, TaskMetadata 
 	while (!ready->empty()) {
 		int width = ready->size();
 		// Calculate the average size of group
-		uint64_t groupsToMake = ((totalTime + us - 1) / us);
+		uint64_t groupsToMake = us == 0 ? width : ((totalTime + us - 1) / us);
 		if (groupsToMake < HardwareInfo::getNumCpus())
 			groupsToMake = HardwareInfo::getNumCpus();
 
@@ -889,20 +889,16 @@ void TaskiterGraph::granularityTuning()
 	// Sequential
 	graphTransformSequential(_graphProcessed, parent);
 
-#if PRINT_TASKITER_GRAPH
 	if (_printGraph.getValue()) {
 		std::ofstream dot("after-seq.dot");
 		boost::write_graphviz(dot, _graphProcessed);
 	}
-#endif
 
 	// Front
-	graphTransformFront(_graphProcessed, parent, 1000 /* us minimum task */);
+	graphTransformFront(_graphProcessed, parent, _granularityTuningThreshold);
 
-#if PRINT_TASKITER_GRAPH
 	if (_printGraph.getValue()) {
 		std::ofstream dot("after-front.dot");
 		boost::write_graphviz(dot, _graphProcessed);
 	}
-#endif
 }

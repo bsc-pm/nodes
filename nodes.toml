@@ -45,8 +45,8 @@
 		# Granularity tuning
 		# Perform task fusion to join multiple small tasks into larger ones, reducing overhead
 		granularity_tuning = false
-		# Set the target size for the "larger" tasks
-		granularity_tuning_threshold = "1ms"
+		# Set the target size for the "larger" tasks (in us)
+		granularity_tuning_threshold = 1000 # us
 
 [runtime]
 	# Allow parallelization of internal NODES code using OmpSs-2

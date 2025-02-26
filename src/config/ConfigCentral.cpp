@@ -23,7 +23,7 @@ ConfigCentral::ConfigCentral() :
 	registerOption<bool_t>("taskiter.opt.smart_immediate_successor", false);
 	registerOption<bool_t>("taskiter.opt.bind_last_cpu", false);
 	registerOption<bool_t>("taskiter.opt.granularity_tuning", false);
-	registerOption<string_t>("taskiter.opt.granularity_tuning_threshold", "1ms");
+	registerOption<integer_t>("taskiter.opt.granularity_tuning_threshold", 1000 /* us */);
 	registerOption<bool_t>("taskiter.offload_registration", true);
 
 	// General Runtime

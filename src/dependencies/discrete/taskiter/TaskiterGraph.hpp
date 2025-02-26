@@ -158,6 +158,31 @@ private:
 
 	std::atomic<TaskiterProcessingStatus> _status;
 
+	class TaskiterLabelWriter {
+		public:
+		TaskiterLabelWriter(graph_t &g) : g(g) {}
+		template <class VertexOrEdge>
+		void operator()(std::ostream& out, const VertexOrEdge& v) const {
+			boost::property_map<graph_t, boost::vertex_name_t>::type nodemap = boost::get(boost::vertex_name_t(), g);
+			TaskiterGraphNode node = boost::get(nodemap, v);
+			TaskMetadata *t = node->getTask();
+			if (!t) {
+				// Reduction
+				out << "[label=\"R-" << v << "\"]";
+			} else {
+				nanos6_task_info_t *tInfo = TaskMetadata::getTaskInfo(t);
+				if (t->isTaskloopSource())
+					out << "[label=\"Source\"]";
+				else if (tInfo->implementations[0].task_type_label)
+					out << "[label=\"" << tInfo->implementations[0].task_type_label << "-" << v << "\"]";
+				else
+					out << "[label=\"T-" << v << "\"]";
+			}
+		}
+		private:
+			graph_t &g;
+	};
+
 	static ConfigVariable<bool> _criticalPathTracking;
 	static ConfigVariable<bool> _printGraph;
 	static ConfigVariable<bool> _numaScheduling;
@@ -165,7 +190,7 @@ private:
 	static ConfigVariable<bool> _smartIS;
 	static ConfigVariable<bool> _bindTasks;
 	static ConfigVariable<bool> _granularityTuning;
-	static ConfigVariable<std::string> _granularityTuningThreshold;
+	static ConfigVariable<uint64_t> _granularityTuningThreshold;
 
 	// Creates edges from chain to node and inserts them into the graph
 	inline void	createEdges(TaskiterGraphNode node, Container::vector<TaskiterGraphNode> &chain)
@@ -751,7 +776,8 @@ private:
 
 		if (_printGraph.getValue()) {
 			std::ofstream dot("before.dot");
-			boost::write_graphviz(dot, _graphProcessed);
+			TaskiterLabelWriter writer(_graphProcessed);
+			boost::write_graphviz(dot, _graphProcessed, writer);
 		}
 
 		// Then, perform granularity tuning. This step also alters the number of vertices and edges, so it has to be done
