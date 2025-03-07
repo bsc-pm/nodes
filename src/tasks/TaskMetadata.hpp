@@ -74,9 +74,6 @@ private:
 	//! Number of internal and external events that prevent the release of dependencies
 	std::atomic<int> _countdownToRelease;
 
-	//! Link to the parent task
-	TaskMetadata *_parent;
-
 	//! Whether the task has finished user code execution
 	std::atomic<bool> _finished;
 
@@ -125,6 +122,8 @@ private:
 	bool _hasReduction;
 
 protected:
+	//! Link to the parent task
+	TaskMetadata *_parent;
 
 	//! A pointer to the original task that wraps this metadata
 	nosv_task_t _task;
@@ -152,7 +151,6 @@ public:
 		_removalCount(1),
 		_countdownToBeWokenUp(1),
 		_countdownToRelease(1),
-		_parent(nullptr),
 		_finished(false),
 		_if0Inlined(true),
 		_metadataSize(taskMetadataSize),
@@ -168,6 +166,7 @@ public:
 		_delayedGroup(nullptr),
 		_usingCoroutineFrame(false),
 		_hasReduction(false),
+		_parent(nullptr),
 		_task(taskPointer),
 		_dataAccesses(taskAccessInfo),
 		_flags(flags)
@@ -369,7 +368,7 @@ public:
 
 	//! \brief Set the parent
 	//! \param parent The actual parent of the task
-	inline void setParent(nosv_task_t parent)
+	inline virtual void setParent(nosv_task_t parent)
 	{
 		assert(parent != nullptr);
 

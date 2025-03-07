@@ -1,7 +1,7 @@
 /*
 	This file is part of NODES and is licensed under the terms contained in the COPYING file.
 
-	Copyright (C) 2022-2024 Barcelona Supercomputing Center (BSC)
+	Copyright (C) 2022-2025 Barcelona Supercomputing Center (BSC)
 */
 
 #include <algorithm>
@@ -603,13 +603,6 @@ TaskGroupMetadata *TaskiterGraph::getEmptyGroupTask(TaskMetadata *parent)
 
 	group->setParent(parent->getTaskHandle());
 	group->incrementOriginalPredecessorCount();
-	// Simulate it has been finished already
-	// Not ideal, but since our parent task is still running, it may become ready now, and we have to submit it again
-	// if (parent->finishChild())
-	// 	nosv_submit(parent->getTaskHandle(), NOSV_SUBMIT_UNLOCKED);
-	if (parent->finishChild() && !parent->hasFinished())
-		nosv_submit(parent->getTaskHandle(), NOSV_SUBMIT_UNLOCKED);
-
 	_groups.insert(group);
 
 	return group;

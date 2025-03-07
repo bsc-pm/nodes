@@ -100,6 +100,22 @@ public:
 		return true;
 	}
 
+	inline void setParent(nosv_task_t parent) override
+	{
+		assert(parent != nullptr);
+
+		TaskMetadata **parentMetadataPointer = (TaskMetadata **) nosv_get_task_metadata(parent);
+		if (parentMetadataPointer != nullptr) {
+			TaskMetadata *parentMetadata = *parentMetadataPointer;
+			assert(parentMetadata != nullptr);
+
+			_parent = parentMetadata;
+			// We do not use addChild, because when groups are created from the taskiter, they are not ready for execution
+			// We try to prevent having to mess with the parent's wakeup count
+			parentMetadata->increaseRemovalBlockingCount();
+		}
+	}
+
 	static nanos6_task_info_t *getGroupTaskInfo();
 };
 
