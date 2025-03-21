@@ -652,6 +652,7 @@ void TaskiterGraph::graphTransformSequential(TaskiterGraph::graph_t &g, TaskMeta
 				last = next;
 				visited[last] = true;
 				next = getOnlySuccessor(last, g);
+				nextNode = boost::get(nodemap, next);
 			}
 
 			if (nextNode->canBeGrouped() && boost::in_degree(next, g) == 1) {
