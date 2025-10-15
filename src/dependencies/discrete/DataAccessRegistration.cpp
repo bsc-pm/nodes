@@ -1,7 +1,7 @@
 /*
 	This file is part of NODES and is licensed under the terms contained in the COPYING file.
 
-	Copyright (C) 2021-2023 Barcelona Supercomputing Center (BSC)
+	Copyright (C) 2021-2025 Barcelona Supercomputing Center (BSC)
 */
 
 #include <cassert>
@@ -670,6 +670,9 @@ namespace DataAccessRegistration {
 
 			// Check if we're closing a reduction, or allocate one in case we need it.
 			if (accessType == REDUCTION_ACCESS_TYPE) {
+				// Note that that task has at least a reduction access
+				task->setHasReduction();
+
 				// Get the reduction info from the bottom map. If there is none, check
 				// if our parent has one (for weak reductions)
 				ReductionInfo *currentReductionInfo = entry._reductionInfo;

@@ -1,7 +1,7 @@
 /*
 	This file is part of NODES and is licensed under the terms contained in the COPYING file.
 
-	Copyright (C) 2021-2024 Barcelona Supercomputing Center (BSC)
+	Copyright (C) 2021-2025 Barcelona Supercomputing Center (BSC)
 */
 
 #ifndef TASK_METADATA_HPP
@@ -123,6 +123,9 @@ private:
 	//! Whether a coroutine is using the frame allocated in the task metadata
 	bool _usingCoroutineFrame;
 
+	//! Whether the task has a reduction access type
+	bool _hasReduction;
+
 protected:
 
 	//! A pointer to the original task that wraps this metadata
@@ -166,6 +169,7 @@ public:
 		_group(nullptr),
 		_isCommunicationTask(false),
 		_usingCoroutineFrame(false),
+		_hasReduction(false),
 		_task(taskPointer),
 		_dataAccesses(taskAccessInfo),
 		_flags(flags)
@@ -211,6 +215,16 @@ public:
 	inline void freeCoroFrame()
 	{
 		_usingCoroutineFrame = false;
+	}
+
+	inline void setHasReduction()
+	{
+		_hasReduction = true;
+	}
+
+	inline bool hasReduction() const
+	{
+		return _hasReduction;
 	}
 
 	inline void *getArgsBlock() const
@@ -607,6 +621,11 @@ public:
 	{
 		assert(level);
 		_delayedAffinity = nosv_affinity_get(index, level, type);
+	}
+
+	inline nosv_affinity_t *getAffinity()
+	{
+		return &_delayedAffinity;
 	}
 
 	inline void applyDelayedChanges()
