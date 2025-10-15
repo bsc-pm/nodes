@@ -1,7 +1,7 @@
 /*
 	This file is part of NODES and is licensed under the terms contained in the COPYING file.
 
-	Copyright (C) 2021-2023 Barcelona Supercomputing Center (BSC)
+	Copyright (C) 2021-2025 Barcelona Supercomputing Center (BSC)
 */
 
 #include <nosv.h>
@@ -57,6 +57,9 @@ void nanos6_shutdown(void)
 	while (SpawnFunction::_pendingSpawnedFunctions > 0) {
 		// Wait for spawned functions to fully end
 	}
+
+	// Erase spawned function taskinfos (including the spawned main taks wrapper)
+	SpawnFunction::shutdown();
 
 	// Unregister any registered taskinfo from nOS-V
 	TaskInfo::shutdown();
