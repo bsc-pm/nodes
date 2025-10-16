@@ -35,6 +35,8 @@ struct TaskloopArgs {
 		_function(f),
 		_completionCallback(c)
 	{}
+
+	~TaskloopArgs() = default;
 };
 
 static void runTaskLoop(void *args, void *bounds, nanos6_address_translation_entry_t *)
@@ -46,8 +48,9 @@ static void runTaskLoop(void *args, void *bounds, nanos6_address_translation_ent
 
 static void destroyTaskLoop(void *args)
 {
-	TaskloopArgs &taskloopArgs = *((TaskloopArgs *) args);
-	taskloopArgs._completionCallback();
+	TaskloopArgs *taskloopArgs = (TaskloopArgs *) args;
+	taskloopArgs->_completionCallback();
+	taskloopArgs->~TaskloopArgs();
 }
 
 static void duplicateTaskloopArgsBlock(const void *originalArgsBlock, void **argsBlock)
