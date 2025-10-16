@@ -19,6 +19,7 @@
 #endif
 
 nanos6_task_invocation_info_t functionInvocationInfo = {"Automatically inserted due to a while-taskiter"};
+nanos6_task_info_t *TaskiterMetadata::controlTaskInfo = nullptr;
 
 struct TaskiterArgsBlock {
 	TaskiterMetadata *taskiter;
@@ -92,11 +93,8 @@ void TaskiterMetadata::cancel()
 	}
 }
 
-TaskMetadata *TaskiterMetadata::generateControlTask()
+void TaskiterMetadata::initializeTaskInfos()
 {
-	assert(isWhile());
-
-	// TODO Free this memory
 	nanos6_task_info_t *taskInfo = nullptr;
 	int err = posix_memalign((void **) &taskInfo, 64, sizeof(nanos6_task_info_t));
 	ErrorHandler::failIf(err != 0, " when allocating memory with posix_memalign");
@@ -131,10 +129,26 @@ TaskMetadata *TaskiterMetadata::generateControlTask()
 	// Register the new task info
 	TaskInfo::registerTaskInfo(taskInfo);
 
+	TaskiterMetadata::controlTaskInfo = taskInfo;
+}
+
+void TaskiterMetadata::finalizeTaskInfos()
+{
+	nanos6_task_info_t *taskInfo = TaskiterMetadata::controlTaskInfo;
+	assert(taskInfo);
+	free(taskInfo->implementations);
+	free(taskInfo);
+}
+
+TaskMetadata *TaskiterMetadata::generateControlTask()
+{
+	assert(isWhile());
+	assert(TaskiterMetadata::controlTaskInfo);
+
 	// Create the task representing the spawned function
 	void *task = nullptr;
 	TaskiterArgsBlock *argsBlock = nullptr;
-	TaskCreation::createTask<TaskiterChildMetadata>(taskInfo, NULL, "Taskiter Control", sizeof(TaskiterArgsBlock), (void **)&argsBlock, &task, 0, 0);
+	TaskCreation::createTask<TaskiterChildMetadata>(TaskiterMetadata::controlTaskInfo, NULL, "Taskiter Control", sizeof(TaskiterArgsBlock), (void **)&argsBlock, &task, 0, 0);
 	assert(task != nullptr);
 	assert(argsBlock != nullptr);
 

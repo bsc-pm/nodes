@@ -38,6 +38,9 @@ void TaskInfo::registerTaskInfo(nanos6_task_info_t *taskInfo)
 
 void TaskInfo::shutdown()
 {
+	// Call other parts of the runtime to unregister internal taskinfos
+	TaskiterMetadata::finalizeTaskInfos();
+
 	_lock.lock();
 	for (size_t i = 0; i < _taskTypes.size(); ++i) {
 		if (int err = nosv_type_destroy(_taskTypes[i], NOSV_TYPE_DESTROY_NONE))

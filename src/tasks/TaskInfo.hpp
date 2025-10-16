@@ -197,6 +197,9 @@ public:
 		}
 
 		_lock.unlock();
+
+		// Call other parts of the runtime to register internal taskinfos
+		TaskiterMetadata::initializeTaskInfos();
 	}
 
 	//! \brief Wrapper to obtain the cost of a task

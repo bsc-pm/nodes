@@ -13,6 +13,7 @@
 #include <nosv.h>
 
 #include <nodes/loop.h>
+#include <nodes/task-instantiation.h>
 
 #include "TaskMetadata.hpp"
 #include "common/ErrorHandler.hpp"
@@ -20,6 +21,8 @@
 #include "dependencies/discrete/taskiter/TaskiterGraph.hpp"
 
 class TaskiterMetadata : public TaskMetadata {
+	static nanos6_task_info_t *controlTaskInfo;
+
 	size_t _lowerBound;
 	size_t _upperBound;
 	size_t _unroll;
@@ -52,6 +55,9 @@ public:
 		// Delay dependency release
 		setDelayedRelease(true);
 	}
+
+	static void initializeTaskInfos();
+	static void finalizeTaskInfos();
 
 	inline void initialize(size_t lowerBound, size_t upperBound, size_t unroll, std::function<void(void *, uint8_t *)> iterationCondition)
 	{
