@@ -222,7 +222,12 @@ void TaskFinalization::disposeTask(TaskMetadata *task)
 		// If the metadata was allocated locally, free it now
 		if (taskMetadata->isLocallyAllocated()) {
 			size_t metadataSize = taskMetadata->getTaskMetadataSize();
+			// Manually destroy the metadata (safely after getting the info we need)
+			taskMetadata->~TaskMetadata();
 			MemoryAllocator::free(taskMetadata, metadataSize);
+		} else {
+			// Manually destroy the metadata, since it's allocated inside nOS-V
+			taskMetadata->~TaskMetadata();
 		}
 
 		// Destroy the task
