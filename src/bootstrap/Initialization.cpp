@@ -12,7 +12,6 @@
 
 #include "common/ErrorHandler.hpp"
 #include "config/ConfigCentral.hpp"
-#include "config/ConfigVariable.hpp"
 #include "dependencies/discrete/DependencySystem.hpp"
 #include "hardware/HardwareInfo.hpp"
 #include "instrument/OVNIInstrumentation.hpp"
