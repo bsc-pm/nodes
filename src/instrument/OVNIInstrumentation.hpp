@@ -13,6 +13,7 @@
 #include <ovni.h>
 #endif
 
+#include "common/EnvironmentVariable.hpp"
 #include "config/ConfigVariable.hpp"
 
 class Instrument {
@@ -52,6 +53,26 @@ public:
 	{
 		ConfigVariable<bool> config("ovni.enabled");
 		_enabled = config.getValue();
+
+		// TODO: Delete this in a future release. Currently kept to adhere to semver
+		EnvironmentVariable<bool> envvar("NODES_OVNI");
+		if (envvar.isPresent()) {
+			_enabled = envvar.getValue();
+			ErrorHandler::warn("Environment variables 'NODES_OVNI' detected - overriding values from the configuration.");
+			ErrorHandler::warn(
+				"The use of NODES_OVNI is deprecated and will be removed in future releases. ",
+				"Please configure ovni in NODES through the nodes.toml file instead."
+			);
+		}
+
+#ifndef ENABLE_OVNI_INSTRUMENTATION
+		if (_enabled) {
+			ErrorHandler::warn(
+				"NODES was built without ovni instrumentation support, but ovni is enabled in the configuration. ",
+				"Traces will not include events from NODES."
+			);
+		}
+#endif
 	}
 
 	static inline void enterRegisterAccesses()
