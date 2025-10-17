@@ -58,7 +58,7 @@ public:
 		EnvironmentVariable<bool> envvar("NODES_OVNI");
 		if (envvar.isPresent()) {
 			_enabled = envvar.getValue();
-			ErrorHandler::warn("Environment variables 'NODES_OVNI' detected - overriding values from the configuration.");
+			ErrorHandler::warn("Environment variable 'NODES_OVNI' detected - overriding value from the configuration.");
 			ErrorHandler::warn(
 				"The use of NODES_OVNI is deprecated and will be removed in future releases. ",
 				"Please configure ovni in NODES through the nodes.toml file instead."
