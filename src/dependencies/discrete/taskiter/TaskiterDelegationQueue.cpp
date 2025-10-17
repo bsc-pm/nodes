@@ -7,7 +7,6 @@
 #include <nodes/blocking.h>
 
 #include "DataAccessRegistration.hpp"
-#include "instrument/OVNIInstrumentation.hpp"
 #include "TaskiterDelegationQueue.hpp"
 #include "TaskiterGraph.hpp"
 
@@ -21,15 +20,11 @@ bool TaskiterDelegationQueue::processOneRequest(DelegationRequest &req)
 		case DelegationRequestAddAccess:
 			assert(req._task != nullptr);
 			assert(req._access != nullptr);
-			Instrument::enterTaskiterRegisterAccess();
 			_parent->performTaskAccessRegistration(req._task, req._access);
-			Instrument::exitTaskiterRegisterAccess();
 			break;
 		case DelegationRequestAddTask:
 			assert(req._task != nullptr);
-			Instrument::enterTaskiterRegisterTask();
 			_parent->performTaskRegistration(req._task);
-			Instrument::exitTaskiterRegisterTask();
 			break;
 		case DelegationRequestUnroll:
 			assert(req._task != nullptr);
@@ -38,15 +33,9 @@ bool TaskiterDelegationQueue::processOneRequest(DelegationRequest &req)
 		case DelegationRequestProcess:
 			_parent->launchOneIteration();
 
-			Instrument::enterTaskiterOptimize();
 			_parent->process();
-			Instrument::exitTaskiterOptimize();
-			Instrument::enterTaskiterTransform();
 			_parent->setTaskDegree();
-			Instrument::exitTaskiterTransform();
-			Instrument::enterTaskiterOptimize();
 			_parent->postProcess();
-			Instrument::exitTaskiterOptimize();
 			return false;
 		case DelegationRequestCancel:
 			_parent->cleanupSingleIterationTaskiter();
