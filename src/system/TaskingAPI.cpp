@@ -1,16 +1,16 @@
 /*
 	This file is part of NODES and is licensed under the terms contained in the COPYING file.
 
-	Copyright (C) 2024 Barcelona Supercomputing Center (BSC)
+	Copyright (C) 2025 Barcelona Supercomputing Center (BSC)
 */
 
 #include <atomic>
 #include <cassert>
 #include <mutex>
 
-#include "common/SpinLock.hpp"
 #include "TaskingAPI.hpp"
 #include "TaskCreation.hpp"
+#include "common/SpinLock.hpp"
 #include "tasks/TaskInfo.hpp"
 
 static nanos6_task_info_t _taskloopTaskinfo;
@@ -123,7 +123,7 @@ void TaskingAPI::taskLoop(
 	TaskloopArgs *args = nullptr;
 	nanos6_create_loop(&_taskloopTaskinfo, &_taskInvocationInfo, "Taskloop",
 		sizeof(TaskloopArgs), (void **) &args, &task,
-		nanos6_taskloop_task, 0,lowerBound,	upperBound,	grainSize, 0);
+		nanos6_taskloop_task, 0,lowerBound, upperBound, grainSize, 0);
 
 	assert(task != nullptr);
 	assert(args != nullptr);

@@ -1,14 +1,14 @@
 /*
 	This file is part of NODES and is licensed under the terms contained in the COPYING file.
 
-	Copyright (C) 2022-2024 Barcelona Supercomputing Center (BSC)
+	Copyright (C) 2022-2025 Barcelona Supercomputing Center (BSC)
 */
 
 #ifndef TASKITER_NODE_HPP
 #define TASKITER_NODE_HPP
 
-#include <cstdint>
 #include <cstddef>
+#include <cstdint>
 #include <variant>
 
 class TaskMetadata;

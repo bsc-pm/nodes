@@ -1,7 +1,7 @@
 /*
 	This file is part of NODES and is licensed under the terms contained in the COPYING file.
 
-	Copyright (C) 2020-2024 Barcelona Supercomputing Center (BSC)
+	Copyright (C) 2025 Barcelona Supercomputing Center (BSC)
 */
 
 #ifndef CONFIG_PARSER_HPP

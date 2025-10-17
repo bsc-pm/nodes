@@ -1,7 +1,7 @@
 /*
 	This file is part of NODES and is licensed under the terms contained in the COPYING file.
 
-	Copyright (C) 2022-2023 Barcelona Supercomputing Center (BSC)
+	Copyright (C) 2022-2025 Barcelona Supercomputing Center (BSC)
 */
 
 #ifndef TASKITER_METADATA_HPP
