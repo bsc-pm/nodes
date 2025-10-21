@@ -1,13 +1,13 @@
 #	This file is part of NODES and is licensed under the terms contained in the COPYING file.
 #
-#	Copyright (C) 2021-2024 Barcelona Supercomputing Center (BSC)
+#	Copyright (C) 2021-2025 Barcelona Supercomputing Center (BSC)
 
 ACLOCAL_AMFLAGS = -I m4
 
 AM_CPPFLAGS = -I$(srcdir)/api -I$(top_srcdir)/src -I$(builddir)/src
 AM_CXXFLAGS = -I$(srcdir)/api -I$(top_srcdir)/src -I$(builddir)/src
 AM_CFLAGS   = -I$(srcdir)/api -I$(top_srcdir)/src -I$(builddir)/src
-AM_LDFLAGS  = $(PTHREAD_CFLAGS) $(PTHREAD_LIBS) $(nosv_LIBS) $(BOOST_LDFLAGS) $(ovni_LIBS)
+AM_LDFLAGS  = $(asan_LDFLAGS) $(PTHREAD_CFLAGS) $(PTHREAD_LIBS) $(nosv_LIBS) $(BOOST_LDFLAGS) $(ovni_LIBS)
 AM_LIBS     = -lrt -lpthread -lnosv
 
 SUBDIRS = . tests
@@ -67,6 +67,32 @@ noinst_HEADERS = \
 	src/common/StringSupport.hpp \
 	src/common/TicketSpinLock.hpp \
 	src/common/UserMutex.hpp \
+	src/config/ConfigCentral.hpp \
+	src/config/ConfigParser.hpp \
+	src/config/ConfigSupport.hpp \
+	src/config/ConfigVariable.hpp \
+	src/config/toml.hpp \
+	src/config/toml/color.hpp \
+	src/config/toml/combinator.hpp \
+	src/config/toml/comments.hpp \
+	src/config/toml/datetime.hpp \
+	src/config/toml/exception.hpp \
+	src/config/toml/from.hpp \
+	src/config/toml/get.hpp \
+	src/config/toml/into.hpp \
+	src/config/toml/lexer.hpp \
+	src/config/toml/literal.hpp \
+	src/config/toml/parser.hpp \
+	src/config/toml/region.hpp \
+	src/config/toml/result.hpp \
+	src/config/toml/serializer.hpp \
+	src/config/toml/source_location.hpp \
+	src/config/toml/storage.hpp \
+	src/config/toml/string.hpp \
+	src/config/toml/traits.hpp \
+	src/config/toml/types.hpp \
+	src/config/toml/utility.hpp \
+	src/config/toml/value.hpp \
 	src/dependencies/DataAccessBase.hpp \
 	src/dependencies/DataAccessRegion.hpp \
 	src/dependencies/DataAccessType.hpp \
@@ -89,6 +115,7 @@ noinst_HEADERS = \
 	src/dependencies/discrete/TaskiterReductionInfo.hpp \
 	src/dependencies/discrete/devices/HostReductionStorage.hpp \
 	src/dependencies/discrete/taskiter/TaskGroupMetadata.hpp \
+	src/dependencies/discrete/taskiter/TaskiterDelegationQueue.hpp \
 	src/dependencies/discrete/taskiter/TaskiterGraph.hpp \
 	src/dependencies/discrete/taskiter/TaskiterNode.hpp \
 	src/hardware/HardwareInfo.hpp \
@@ -98,6 +125,7 @@ noinst_HEADERS = \
 	src/system/SpawnFunction.hpp \
 	src/system/TaskCreation.hpp \
 	src/system/TaskFinalization.hpp \
+	src/system/InnerParallelism.hpp \
 	src/tasks/TaskInfo.hpp \
 	src/tasks/TaskiterChildLoopMetadata.hpp \
 	src/tasks/TaskiterChildMetadata.hpp \
@@ -113,6 +141,9 @@ common_sources = \
 	src/bootstrap/Initialization.cpp \
 	src/common/ErrorHandler.cpp \
 	src/common/SpinLock.cpp \
+	src/config/ConfigCentral.cpp \
+	src/config/ConfigParser.cpp \
+	src/config/ConfigVariable.cpp \
 	src/dependencies/DataTrackingSupport.cpp \
 	src/dependencies/discrete/CPUDependencyData.cpp \
 	src/dependencies/discrete/CommutativeSemaphore.cpp \
@@ -123,6 +154,7 @@ common_sources = \
 	src/dependencies/discrete/ReleaseDirective.cpp \
 	src/dependencies/discrete/devices/HostReductionStorage.cpp \
 	src/dependencies/discrete/taskiter/TaskGroupMetadata.cpp \
+	src/dependencies/discrete/taskiter/TaskiterDelegationQueue.cpp \
 	src/dependencies/discrete/taskiter/TaskiterGraph.cpp \
 	src/hardware/HardwareInfo.cpp \
 	src/system/DebugAPI.cpp \
@@ -131,6 +163,7 @@ common_sources = \
 	src/system/TaskBlocking.cpp \
 	src/system/TaskCreation.cpp \
 	src/system/TaskFinalization.cpp \
+	src/system/InnerParallelism.cpp \
 	src/system/TaskWait.cpp \
 	src/system/VersionAPI.cpp \
 	src/tasks/Task.cpp \
@@ -150,8 +183,8 @@ dependency_flags = -I$(srcdir)/src/dependencies -I$(srcdir)/src/dependencies/dis
 
 lib_LTLIBRARIES = libnodes.la
 
-libnodes_la_CPPFLAGS = $(AM_CPPFLAGS) $(PTHREAD_CFLAGS) $(nodes_CPPFLAGS) $(nosv_CPPFLAGS) $(BOOST_CPPFLAGS) $(ovni_CPPFLAGS) $(coro_CPPFLAGS)
-libnodes_la_CXXFLAGS = $(AM_CXXFLAGS) $(PTHREAD_CFLAGS) $(nodes_CXXFLAGS) $(nosv_CPPFLAGS) $(ovni_CXXFLAGS) $(coro_CPPFLAGS) $(dependency_flags)
+libnodes_la_CPPFLAGS = $(AM_CPPFLAGS) $(asan_CPPFLAGS) $(PTHREAD_CFLAGS) $(nodes_CPPFLAGS) $(nosv_CPPFLAGS) $(BOOST_CPPFLAGS) $(ovni_CPPFLAGS) $(coro_CPPFLAGS) -DINSTALLED_CONFIG_DIR=\"$(datadir)\"
+libnodes_la_CXXFLAGS = $(AM_CXXFLAGS) $(asan_CXXFLAGS) $(PTHREAD_CFLAGS) $(nodes_CXXFLAGS) $(nosv_CPPFLAGS) $(ovni_CXXFLAGS) $(coro_CPPFLAGS) $(dependency_flags)
 libnodes_la_CFLAGS   = $(AM_CFLAGS) $(PTHREAD_CFLAGS) $(nodes_CFLAGS)
 libnodes_la_LDFLAGS  = $(AM_LDFLAGS)
 libnodes_la_SOURCES  = $(common_sources)
@@ -183,6 +216,11 @@ libnodes_main_wrapper_la_LDFLAGS = -static
 nodes-main-wrapper.o: libnodes-main-wrapper.la
 	$(AM_V_LD)$(LD) -r --whole-archive $(top_builddir)/.libs/libnodes-main-wrapper.a -o nodes-main-wrapper.o
 
+#
+# Config file
+#
+
+data_DATA = nodes.toml
 
 #
 # Multidimensional API
@@ -210,6 +248,7 @@ SUPPORTED_MULTIDIMENSIONAL_REGION_API_TYPES = read write readwrite weak_read wea
 
 
 EXTRA_DIST = \
+	nodes.toml \
 	scripts/common.sh \
 	scripts/generate_multidim_functions_for_linear_regions.sh \
 	scripts/generate_regions_prototypes.sh \

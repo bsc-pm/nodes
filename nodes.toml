@@ -1,0 +1,57 @@
+# This file is part of NODES and is licensed under the terms contained in the COPYING file
+#
+# Copyright (C) 2025 Barcelona Supercomputing Center (BSC)
+
+# Default NODES configuration file.
+
+# Taskiter
+[taskiter]
+	# Number of slots to have in the delegation queue for the secondary task processing taskiter tasks
+	delegated_queue_size = 256
+
+	# Dump the graph as a graphviz file
+	print_graph = false
+
+	# Offload registration of tasks and deps to a helper thread
+	offload_registration = true
+
+	# Selected optimizations
+	[taskiter.opt]
+		# Track critical paths
+		# The runtime will analyze the resulting DAG and will give higher priority to tasks found within
+		# the critical path, according to the times recorded in the first iteration
+		track_critical = false
+
+		# NUMA Affinity
+		# Use the move_pages linux syscall to find the NUMA node which contains the highest amount of data
+		# included in the dependencies of each task
+		numa_affinity = false
+
+		# Prioritize communications
+		# Record which tasks call the TAMPI library to perform MPI communications, and then give higher
+		# priority to these tasks and their predecessors
+		prioritize_communication = false
+
+		# Smart IS
+		# For each task, check the successor which shares the highest amount of data according to the declared data
+		# dependencies, and use that preferrably as the immediate successor of the previous task
+		smart_immediate_successor = false
+
+		# Bind last execution CPU
+		# Assign to each task a preferred affinity to the CPU which last executed it, trying to preserve data
+		# locality
+		bind_last_cpu = false
+
+		# Granularity tuning
+		# Perform task fusion to join multiple small tasks into larger ones, reducing overhead
+		granularity_tuning = false
+		# Set the target size for the "larger" tasks (in us)
+		granularity_tuning_threshold = 1000 # us
+
+[runtime]
+	# Allow parallelization of internal NODES code using OmpSs-2
+	enable_inner_parallelism = true
+
+# Instrumentation
+[ovni]
+	enabled = false

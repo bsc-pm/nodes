@@ -1,7 +1,7 @@
 /*
 	This file is part of NODES and is licensed under the terms contained in the COPYING file.
 
-	Copyright (C) 2021-2024 Barcelona Supercomputing Center (BSC)
+	Copyright (C) 2021-2025 Barcelona Supercomputing Center (BSC)
 */
 
 #ifndef TASK_INFO_HPP
@@ -85,6 +85,11 @@ public:
 
 			const bool isTaskiterChild = taskMetadata->getParent() && taskMetadata->getParent()->isTaskiter();
 			const bool isCoroutine = taskInfo->coro_handle_idx != -1;
+
+			if (taskMetadata->hasReduction()) {
+				taskMetadata->setAffinity(cpuId, NOSV_AFFINITY_LEVEL_CPU, NOSV_AFFINITY_TYPE_STRICT);
+				nosv_set_task_affinity(task, taskMetadata->getAffinity());
+			}
 
 			if (taskMetadata->isTaskloop()) {
 				TaskloopMetadata *taskloopMetadata = (TaskloopMetadata *) taskMetadata;
@@ -192,6 +197,9 @@ public:
 		}
 
 		_lock.unlock();
+
+		// Call other parts of the runtime to register internal taskinfos
+		TaskiterMetadata::initializeTaskInfos();
 	}
 
 	//! \brief Wrapper to obtain the cost of a task

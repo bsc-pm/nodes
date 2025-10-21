@@ -3,7 +3,7 @@
 
 #	This file is part of NODES and is licensed under the terms contained in the COPYING file.
 #
-#	Copyright (C) 2021-2024 Barcelona Supercomputing Center (BSC)
+#	Copyright (C) 2021-2025 Barcelona Supercomputing Center (BSC)
 
 # NODES Version and Copyright
 
@@ -47,6 +47,7 @@ else
 AC_SUBST([coro_CPPFLAGS], [-fcoroutines])
 fi
 AC_CHECK_MAIN_WRAPPER_TYPE
+AX_PREPARE_ASAN_FLAGS
 
 # Check for clang++
 SSS_CHECK_NODES_CLANG

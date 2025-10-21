@@ -1,7 +1,7 @@
 /*
 	This file is part of NODES and is licensed under the terms contained in the COPYING file.
 
-	Copyright (C) 2021-2024 Barcelona Supercomputing Center (BSC)
+	Copyright (C) 2021-2025 Barcelona Supercomputing Center (BSC)
 */
 
 #ifndef TASK_METADATA_HPP
@@ -74,9 +74,6 @@ private:
 	//! Number of internal and external events that prevent the release of dependencies
 	std::atomic<int> _countdownToRelease;
 
-	//! Link to the parent task
-	TaskMetadata *_parent;
-
 	//! Whether the task has finished user code execution
 	std::atomic<bool> _finished;
 
@@ -91,7 +88,7 @@ private:
 
 	//! Special fields for tasks inside a taskiter
 	//! Original precedessor count
-	int _originalPredecessorCount;
+	std::atomic<int> _originalPredecessorCount;
 
 	//! Iteration count
 	size_t _iterationCount;
@@ -113,9 +110,7 @@ private:
 
 	//! Grouped task
 	TaskMetadata *_group;
-
-	//! Detected communication task
-	bool _isCommunicationTask;
+	TaskMetadata *_delayedGroup;
 
 	//! Pointer to the last task in the run stack
 	static thread_local nosv_task_t _lastTask;
@@ -123,7 +118,12 @@ private:
 	//! Whether a coroutine is using the frame allocated in the task metadata
 	bool _usingCoroutineFrame;
 
+	//! Whether the task has a reduction access type
+	bool _hasReduction;
+
 protected:
+	//! Link to the parent task
+	TaskMetadata *_parent;
 
 	//! A pointer to the original task that wraps this metadata
 	nosv_task_t _task;
@@ -151,7 +151,6 @@ public:
 		_removalCount(1),
 		_countdownToBeWokenUp(1),
 		_countdownToRelease(1),
-		_parent(nullptr),
 		_finished(false),
 		_if0Inlined(true),
 		_metadataSize(taskMetadataSize),
@@ -164,8 +163,10 @@ public:
 		_priorityDelta(0),
 		_delayedAffinity(),
 		_group(nullptr),
-		_isCommunicationTask(false),
+		_delayedGroup(nullptr),
 		_usingCoroutineFrame(false),
+		_hasReduction(false),
+		_parent(nullptr),
 		_task(taskPointer),
 		_dataAccesses(taskAccessInfo),
 		_flags(flags)
@@ -213,6 +214,16 @@ public:
 		_usingCoroutineFrame = false;
 	}
 
+	inline void setHasReduction()
+	{
+		_hasReduction = true;
+	}
+
+	inline bool hasReduction() const
+	{
+		return _hasReduction;
+	}
+
 	inline void *getArgsBlock() const
 	{
 		return _argsBlock;
@@ -248,9 +259,9 @@ public:
 		return _predecessorCount.load(std::memory_order_relaxed);
 	}
 
-	inline void increaseRemovalBlockingCount()
+	inline void increaseRemovalBlockingCount(int amount = 1)
 	{
-		_removalCount.fetch_add(1, std::memory_order_relaxed);
+		_removalCount.fetch_add(amount, std::memory_order_relaxed);
 	}
 
 	//! \returns Whether the change makes this task become ready or disposable
@@ -357,7 +368,7 @@ public:
 
 	//! \brief Set the parent
 	//! \param parent The actual parent of the task
-	inline void setParent(nosv_task_t parent)
+	inline virtual void setParent(nosv_task_t parent)
 	{
 		assert(parent != nullptr);
 
@@ -553,12 +564,17 @@ public:
 
 	inline int getOriginalPrecessorCount() const
 	{
-		return _originalPredecessorCount;
+		return _originalPredecessorCount.load(std::memory_order_relaxed);
 	}
 
 	inline void incrementOriginalPredecessorCount()
 	{
-		_originalPredecessorCount++;
+		_originalPredecessorCount.fetch_add(1, std::memory_order_relaxed);
+	}
+
+	inline void clearOriginalPredecessorCount()
+	{
+		_originalPredecessorCount.store(0, std::memory_order_relaxed);
 	}
 
 	inline void setIterationCount(size_t count)
@@ -609,6 +625,11 @@ public:
 		_delayedAffinity = nosv_affinity_get(index, level, type);
 	}
 
+	inline nosv_affinity_t *getAffinity()
+	{
+		return &_delayedAffinity;
+	}
+
 	inline void applyDelayedChanges()
 	{
 		// A limitation we have is we only apply affinity changes if there is actual affinity, but we cannot detect
@@ -630,6 +651,11 @@ public:
 				_delayedPriority = INT_MIN;
 			}
 		}
+
+		if (_delayedGroup != nullptr) {
+			_group = _delayedGroup;
+			_delayedGroup = nullptr;
+		}
 	}
 
 	inline virtual size_t getIterationCount() const
@@ -639,12 +665,7 @@ public:
 
 	inline bool isCommunicationTask() const
 	{
-		return _isCommunicationTask;
-	}
-
-	inline void markAsCommunicationTask()
-	{
-		_isCommunicationTask = true;
+		return nosv_task_had_events(getTaskHandle());
 	}
 
 	inline void setPriorityDelta(int delta)
@@ -664,7 +685,7 @@ public:
 
 	inline void setGroup(TaskMetadata *group)
 	{
-		_group = group;
+		_delayedGroup = group;
 	}
 
 	static inline void setLastTask(nosv_task_t task)

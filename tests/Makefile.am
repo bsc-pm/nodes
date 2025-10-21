@@ -1,6 +1,6 @@
 #	This file is part of NODES and is licensed under the terms contained in the COPYING file.
 #
-#	Copyright (C) 2021-2024 Barcelona Supercomputing Center (BSC)
+#	Copyright (C) 2021-2025 Barcelona Supercomputing Center (BSC)
 
 .NOTPARALLEL:
 
@@ -184,7 +184,7 @@ suspend_test_LDFLAGS  = $(AM_LDFLAGS)
 endif
 
 
-TEST_LOG_DRIVER = env AM_TAP_AWK='$(AWK)' $(SHELL) $(top_srcdir)/tests/tap-driver.sh
+TEST_LOG_DRIVER = env AM_TAP_AWK='$(AWK)' NODES_CONFIG='$(top_srcdir)/nodes.toml' $(SHELL) $(top_srcdir)/tests/tap-driver.sh
 EXTRA_DIST = tap-driver.sh $(TESTS)
 
 build-tests-local: $(check_PROGRAMS)

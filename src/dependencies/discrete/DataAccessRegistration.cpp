@@ -1,7 +1,7 @@
 /*
 	This file is part of NODES and is licensed under the terms contained in the COPYING file.
 
-	Copyright (C) 2021-2023 Barcelona Supercomputing Center (BSC)
+	Copyright (C) 2021-2025 Barcelona Supercomputing Center (BSC)
 */
 
 #include <cassert>
@@ -437,22 +437,22 @@ namespace DataAccessRegistration {
 
 			bool keepIterating = task->decreaseIterations();
 			if (keepIterating) {
-				if (task->getOriginalPrecessorCount() == 0) {
-					hpDependencyData.addSatisfiedOriginator(task);
-					assert(!hpDependencyData.fullSatisfiedOriginators());
-				} else {
-					task->increasePredecessors(task->getOriginalPrecessorCount());
-				}
-
-				task->increaseReleaseCount();
 				task->increaseRemovalBlockingCount();
-				task->applyDelayedChanges();
-			} else {
-				if (task->getWakeUpCount() == 0)
-					task->increaseWakeUpCount(1);
+				task->increaseReleaseCount();
+
+				if (graph.isProcessed()) {
+					if (task->getOriginalPrecessorCount() == 0) {
+						hpDependencyData.addSatisfiedOriginator(task);
+						assert(!hpDependencyData.fullSatisfiedOriginators());
+					} else {
+						task->increasePredecessors(task->getOriginalPrecessorCount());
+					}
+				} else {
+					// Single step mode
+					keepIterating = false;
+				}
 			}
 
-			// TODO this is necessary but maybe it's better if we place the conditional somewhere else tbh.
 			if (!task->getGroup()) {
 				graph.applySuccessors(task, keepIterating,
 					// Do this for each successor
@@ -522,9 +522,11 @@ namespace DataAccessRegistration {
 
 			if (iterationCount > 1) {
 				task->increaseReleaseCount();
-				task->increaseRemovalBlockingCount();
 				task->incrementOriginalPredecessorCount();
 			}
+
+			// No matter what, keep tasks allocated until processing is done
+			task->increaseRemovalBlockingCount();
 		}
 
 		Instrument::exitUnregisterAccesses();
@@ -581,16 +583,12 @@ namespace DataAccessRegistration {
 			taskiter->increaseWakeUpCount(taskiter->getUnroll() - 1);
 			// Create an implicit control task
 			TaskMetadata *controlTask = taskiter->generateControlTask();
-			graph.process();
-			graph.setTaskDegree(controlTask);
-			graph.postProcess();
+			// Use this after setting control
+			graph.setLastControlTask(controlTask);
 			// Here the control task should have been scheduled already
-		} else {
-			// May need to add an extra task?
-			graph.process();
-			graph.setTaskDegree(nullptr);
-			graph.postProcess();
 		}
+
+		graph.markAsProcessable();
 	}
 
 	void handleExitTaskwait(TaskMetadata *task)
@@ -599,14 +597,34 @@ namespace DataAccessRegistration {
 			// At this point, as we have delayed dependency release, every child task has executed once, but
 			// hasn't been deleted.
 			// Thus, we can safely update their counters and dependencies, and re-launch them
-			// TODO: Support n=1 count
 			TaskiterMetadata *taskiter = (TaskiterMetadata *)task;
 			TaskiterGraph &graph = taskiter->getGraph();
 
 			if (graph.isProcessed()) {
 				// We are on the second barrier, let it go through
+			} else if (graph.isProcessing()) {
+				// Have we single stepped over the taskiter limit?
+				if (graph.getSingleSteppedIterations() >= taskiter->getIterationCount()) {
+					graph.notifyFinalizationProcessing();
+					return;
+				}
+
+				// Reset taskwait-related structures
+				taskiter->setDelayedRelease(true);
+				taskiter->increaseReleaseCount();
+				taskiter->increaseWakeUpCount(graph.getNumTasks() - 1);
+				if (taskiter->isWhile())
+					taskiter->increaseWakeUpCount(taskiter->getUnroll());
+
+				// Notify that one iteration has been executed
+				// This will trigger the check to see if the graph has finished processing and thus can be adopted
+				graph.executedOneIteration();
 			} else if (taskiter->getIterationCount() > 1) {
 				processTaskIter(taskiter, graph);
+			} else {
+				// Taskiter is cancelled after a single iteration
+				// Clean-up must be done somewhere else
+				graph.notifyFinalizationProcessing();
 			}
 		}
 	}
@@ -670,6 +688,9 @@ namespace DataAccessRegistration {
 
 			// Check if we're closing a reduction, or allocate one in case we need it.
 			if (accessType == REDUCTION_ACCESS_TYPE) {
+				// Note that that task has at least a reduction access
+				task->setHasReduction();
+
 				// Get the reduction info from the bottom map. If there is none, check
 				// if our parent has one (for weak reductions)
 				ReductionInfo *currentReductionInfo = entry._reductionInfo;

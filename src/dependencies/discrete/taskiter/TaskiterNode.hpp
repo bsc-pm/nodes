@@ -1,24 +1,26 @@
 /*
 	This file is part of NODES and is licensed under the terms contained in the COPYING file.
 
-	Copyright (C) 2022-2023 Barcelona Supercomputing Center (BSC)
+	Copyright (C) 2022-2025 Barcelona Supercomputing Center (BSC)
 */
 
 #ifndef TASKITER_NODE_HPP
 #define TASKITER_NODE_HPP
 
-#include <cstdint>
 #include <cstddef>
+#include <cstdint>
 #include <variant>
 
 class TaskMetadata;
 class ReductionInfo;
 
+// Allows accessing variants through std::visit using sorcery
 template<class... Ts> struct overloaded : Ts... { using Ts::operator()...; };
 template<class... Ts> overloaded(Ts...) -> overloaded<Ts...>;
 
 class TaskiterNode {
 	size_t _vertex;
+	size_t _updatedVertex;
 	std::variant<TaskMetadata *, ReductionInfo *> _variant;
 	size_t _preferredOutVertex;
 	bool _preferredOutCrossIteration;
@@ -27,6 +29,7 @@ class TaskiterNode {
 	public:
 	TaskiterNode(TaskMetadata *taskBase, ReductionInfo *reductionBase) :
 		_vertex(0),
+		_updatedVertex(0),
 		_preferredOutVertex(SIZE_MAX),
 		_preferredOutCrossIteration(false),
 		_isControlTask(false)
@@ -48,9 +51,25 @@ class TaskiterNode {
 		return _vertex;
 	}
 
+	size_t getUpdatedVertex() const
+	{
+		return _updatedVertex;
+	}
+
+	virtual void setUpdatedVertex(size_t vertex)
+	{
+		_updatedVertex = vertex;
+	}
+
+	virtual void updateNode()
+	{
+		_vertex = _updatedVertex;
+	}
+
 	virtual void setVertex(size_t vertex)
 	{
 		_vertex = vertex;
+		_updatedVertex = vertex;
 	}
 
 	size_t getPreferredOutVertex() const
@@ -94,6 +113,14 @@ class TaskiterNode {
 		return std::visit(overloaded {
 			[](auto) { return (TaskMetadata *) nullptr; },
 			[](TaskMetadata *arg) { return arg; }
+		}, _variant);
+	}
+
+	ReductionInfo *getReductionInfo()
+	{
+		return std::visit(overloaded {
+			[](auto) { return (ReductionInfo *) nullptr; },
+			[](ReductionInfo *arg) { return arg; }
 		}, _variant);
 	}
 

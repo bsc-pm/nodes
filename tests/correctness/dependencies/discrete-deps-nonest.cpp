@@ -1,7 +1,7 @@
 /*
 	This file is part of NODES and is licensed under the terms contained in the COPYING file.
 
-	Copyright (C) 2021-2023 Barcelona Supercomputing Center (BSC)
+	Copyright (C) 2021-2025 Barcelona Supercomputing Center (BSC)
 */
 
 #include <algorithm>
@@ -545,7 +545,9 @@ int main(int argc, char **argv)
 	int var1;
 
 	// 1 writer
-	TaskVerifier firstWriter(TaskVerifier::WRITE, &var1); verifiers.push_back(&firstWriter); _constraintCalculator.handleWriter(&firstWriter);
+	TaskVerifier *firstWriter = new TaskVerifier(TaskVerifier::WRITE, &var1);
+	verifiers.push_back(firstWriter);
+	_constraintCalculator.handleWriter(firstWriter);
 
 	// NCPUS readers
 	Atomic<int> numConcurrentReaders1(0);
@@ -556,10 +558,14 @@ int main(int argc, char **argv)
 	}
 
 	// 1 writer
-	TaskVerifier secondWriter(TaskVerifier::WRITE, &var1); verifiers.push_back(&secondWriter); _constraintCalculator.handleWriter(&secondWriter);
+	TaskVerifier *secondWriter = new TaskVerifier(TaskVerifier::WRITE, &var1);
+	verifiers.push_back(secondWriter);
+	_constraintCalculator.handleWriter(secondWriter);
 
 	// 1 writer
-	TaskVerifier thirdWriter(TaskVerifier::WRITE, &var1); verifiers.push_back(&thirdWriter); _constraintCalculator.handleWriter(&thirdWriter);
+	TaskVerifier *thirdWriter = new TaskVerifier(TaskVerifier::WRITE, &var1);
+	verifiers.push_back(thirdWriter);
+	_constraintCalculator.handleWriter(thirdWriter);
 
 	// NCPUS readers
 	Atomic<int> numConcurrentReaders2(0);
@@ -570,7 +576,9 @@ int main(int argc, char **argv)
 	}
 
 	// 1 double writer
-	TaskVerifier firstRewriter(TaskVerifier::DOUBLE_WRITE, &var1); verifiers.push_back(&firstRewriter); _constraintCalculator.handleWriter(&firstRewriter);
+	TaskVerifier *firstRewriter = new TaskVerifier(TaskVerifier::DOUBLE_WRITE, &var1);
+	verifiers.push_back(firstRewriter);
+	_constraintCalculator.handleWriter(firstRewriter);
 
 	// NCPUS double readers
 	Atomic<int> numConcurrentReaders3(0);
@@ -581,19 +589,29 @@ int main(int argc, char **argv)
 	}
 
 	// 1 double writer
-	TaskVerifier secondRewriter(TaskVerifier::DOUBLE_WRITE, &var1); verifiers.push_back(&secondRewriter); _constraintCalculator.handleWriter(&secondRewriter);
+	TaskVerifier *secondRewriter = new TaskVerifier(TaskVerifier::DOUBLE_WRITE, &var1);
+	verifiers.push_back(secondRewriter);
+	_constraintCalculator.handleWriter(secondRewriter);
 
 	// 1 double writer
-	TaskVerifier thirdRewriter(TaskVerifier::DOUBLE_WRITE, &var1); verifiers.push_back(&thirdRewriter); _constraintCalculator.handleWriter(&thirdRewriter);
+	TaskVerifier *thirdRewriter = new TaskVerifier(TaskVerifier::DOUBLE_WRITE, &var1);
+	verifiers.push_back(thirdRewriter);
+	_constraintCalculator.handleWriter(thirdRewriter);
 
 	// Upgraded access form 1
-	TaskVerifier upgradedForm1(TaskVerifier::UPGRADE1, &var1); verifiers.push_back(&upgradedForm1); _constraintCalculator.handleWriter(&upgradedForm1);
+	TaskVerifier *upgradedForm1 = new TaskVerifier(TaskVerifier::UPGRADE1, &var1);
+	verifiers.push_back(upgradedForm1);
+	_constraintCalculator.handleWriter(upgradedForm1);
 
 	// Upgraded access form 2
-	TaskVerifier upgradedForm2(TaskVerifier::UPGRADE2, &var1); verifiers.push_back(&upgradedForm2); _constraintCalculator.handleWriter(&upgradedForm2);
+	TaskVerifier *upgradedForm2 = new TaskVerifier(TaskVerifier::UPGRADE2, &var1);
+	verifiers.push_back(upgradedForm2);
+	_constraintCalculator.handleWriter(upgradedForm2);
 
 	// Upgraded access form 3
-	TaskVerifier upgradedForm3(TaskVerifier::UPGRADE3, &var1); verifiers.push_back(&upgradedForm3); _constraintCalculator.handleWriter(&upgradedForm3);
+	TaskVerifier *upgradedForm3 = new TaskVerifier(TaskVerifier::UPGRADE3, &var1);
+	verifiers.push_back(upgradedForm3);
+	_constraintCalculator.handleWriter(upgradedForm3);
 
 	// Forced flush
 	_constraintCalculator.flush();
@@ -607,6 +625,11 @@ int main(int argc, char **argv)
 	}
 
 	#pragma oss taskwait
+
+	for (std::vector<TaskVerifier *>::const_iterator vit = verifiers.begin(); vit != verifiers.end(); vit++) {
+		TaskVerifier *verifier = *vit;
+		delete verifier;
+	}
 
 	tap.end();
 

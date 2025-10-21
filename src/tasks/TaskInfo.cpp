@@ -1,7 +1,7 @@
 /*
 	This file is part of NODES and is licensed under the terms contained in the COPYING file.
 
-	Copyright (C) 2021-2024 Barcelona Supercomputing Center (BSC)
+	Copyright (C) 2021-2025 Barcelona Supercomputing Center (BSC)
 */
 
 #include <cassert>
@@ -38,6 +38,9 @@ void TaskInfo::registerTaskInfo(nanos6_task_info_t *taskInfo)
 
 void TaskInfo::shutdown()
 {
+	// Call other parts of the runtime to unregister internal taskinfos
+	TaskiterMetadata::finalizeTaskInfos();
+
 	_lock.lock();
 	for (size_t i = 0; i < _taskTypes.size(); ++i) {
 		if (int err = nosv_type_destroy(_taskTypes[i], NOSV_TYPE_DESTROY_NONE))

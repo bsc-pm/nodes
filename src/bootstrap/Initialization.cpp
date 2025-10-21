@@ -1,7 +1,7 @@
 /*
 	This file is part of NODES and is licensed under the terms contained in the COPYING file.
 
-	Copyright (C) 2021-2023 Barcelona Supercomputing Center (BSC)
+	Copyright (C) 2021-2025 Barcelona Supercomputing Center (BSC)
 */
 
 #include <nosv.h>
@@ -11,9 +11,11 @@
 #include <nodes/taskwait.h>
 
 #include "common/ErrorHandler.hpp"
+#include "config/ConfigCentral.hpp"
 #include "dependencies/discrete/DependencySystem.hpp"
 #include "hardware/HardwareInfo.hpp"
 #include "instrument/OVNIInstrumentation.hpp"
+#include "system/InnerParallelism.hpp"
 #include "system/SpawnFunction.hpp"
 #include "tasks/TaskInfo.hpp"
 
@@ -41,6 +43,9 @@ void nanos6_init(void)
 	// Set the root of the task stack
 	TaskMetadata::setLastTask(nosv_self());
 
+	// Initialize all runtime options if needed
+	ConfigCentral::initializeOptionsIfNeeded();
+
 	// Gather hardware info
 	HardwareInfo::initialize();
 
@@ -49,6 +54,9 @@ void nanos6_init(void)
 
 	// Initialize the dependency system
 	DependencySystem::initialize();
+
+	// Initialize inner parallelism APIs
+	InnerParallelism::initialize();
 }
 
 void nanos6_shutdown(void)
@@ -57,6 +65,12 @@ void nanos6_shutdown(void)
 	while (SpawnFunction::_pendingSpawnedFunctions > 0) {
 		// Wait for spawned functions to fully end
 	}
+
+	// Erase spawned function taskinfos (including the spawned main taks wrapper)
+	SpawnFunction::shutdown();
+
+	// Shutdown inner parallelism APIs
+	InnerParallelism::shutdown();
 
 	// Unregister any registered taskinfo from nOS-V
 	TaskInfo::shutdown();

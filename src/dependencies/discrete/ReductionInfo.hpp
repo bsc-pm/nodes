@@ -1,7 +1,7 @@
 /*
 	This file is part of NODES and is licensed under the terms contained in the COPYING file.
 
-	Copyright (C) 2021-2023 Barcelona Supercomputing Center (BSC)
+	Copyright (C) 2021-2025 Barcelona Supercomputing Center (BSC)
 */
 
 #ifndef REDUCTION_INFO_HPP
@@ -102,6 +102,11 @@ public:
 	inline void incrementOriginalRegisteredAccesses()
 	{
 		++_originalAccesses;
+	}
+
+	inline void clearOriginalRegisteredAccesses()
+	{
+		_originalAccesses = 0;
 	}
 
 	inline bool incrementUnregisteredAccesses()

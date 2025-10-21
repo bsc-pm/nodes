@@ -1,7 +1,7 @@
 /*
 	This file is part of NODES and is licensed under the terms contained in the COPYING file.
 
-	Copyright (C) 2022-2023 Barcelona Supercomputing Center (BSC)
+	Copyright (C) 2022-2025 Barcelona Supercomputing Center (BSC)
 */
 
 #ifndef TASKITER_METADATA_HPP
@@ -13,6 +13,7 @@
 #include <nosv.h>
 
 #include <nodes/loop.h>
+#include <nodes/task-instantiation.h>
 
 #include "TaskMetadata.hpp"
 #include "common/ErrorHandler.hpp"
@@ -20,6 +21,8 @@
 #include "dependencies/discrete/taskiter/TaskiterGraph.hpp"
 
 class TaskiterMetadata : public TaskMetadata {
+	static nanos6_task_info_t *controlTaskInfo;
+
 	size_t _lowerBound;
 	size_t _upperBound;
 	size_t _unroll;
@@ -44,6 +47,7 @@ public:
 		_lowerBound(0),
 		_upperBound(0),
 		_unroll(1),
+		_graph(this),
 		_delayedCancelCountdown(0),
 		_delayedCancel(false),
 		_stop(false)
@@ -51,6 +55,9 @@ public:
 		// Delay dependency release
 		setDelayedRelease(true);
 	}
+
+	static void initializeTaskInfos();
+	static void finalizeTaskInfos();
 
 	inline void initialize(size_t lowerBound, size_t upperBound, size_t unroll, std::function<void(void *, uint8_t *)> iterationCondition)
 	{

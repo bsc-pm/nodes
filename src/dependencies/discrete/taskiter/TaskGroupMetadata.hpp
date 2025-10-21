@@ -1,7 +1,7 @@
 /*
 	This file is part of NODES and is licensed under the terms contained in the COPYING file.
 
-	Copyright (C) 2023 Barcelona Supercomputing Center (BSC)
+	Copyright (C) 2023-2025 Barcelona Supercomputing Center (BSC)
 */
 
 #ifndef TASK_GROUP_METADATA_HPP
@@ -32,22 +32,26 @@ public:
 	{
 	}
 
-	void addTask(TaskiterNode *task)
+	// Returns true in case the merged task can be deleted (because it was a group)
+	bool addTask(TaskiterNode *task)
 	{
 		TaskMetadata *metadata = task->getTask();
 		if (metadata) {
 			if (metadata->isGroup()) {
 				mergeWithGroup((TaskGroupMetadata *) metadata);
+				return true;
 			} else {
 				metadata->setGroup(this);
-				task->setVertex(getVertex());
+				task->setUpdatedVertex(getUpdatedVertex());
 				_tasksInGroup.push_back(task);
 				this->setElapsedTime(this->getElapsedTime() + metadata->getElapsedTime());
 			}
 		} else {
-			task->setVertex(getVertex());
+			task->setUpdatedVertex(getUpdatedVertex());
 			_tasksInGroup.push_back(task);
 		}
+
+		return false;
 	}
 
 	void mergeWithGroup(TaskGroupMetadata *group);
@@ -77,9 +81,39 @@ public:
 			t->setVertex(vertex);
 	}
 
+	void setUpdatedVertex(size_t vertex) override
+	{
+		TaskiterNode::setUpdatedVertex(vertex);
+		for (TaskiterNode *t : _tasksInGroup)
+			t->setUpdatedVertex(vertex);
+	}
+
+	void updateNode() override
+	{
+		TaskiterNode::updateNode();
+		for (TaskiterNode *t : _tasksInGroup)
+			t->updateNode();
+	}
+
 	bool isTaskiterChild() const override
 	{
 		return true;
+	}
+
+	inline void setParent(nosv_task_t parent) override
+	{
+		assert(parent != nullptr);
+
+		TaskMetadata **parentMetadataPointer = (TaskMetadata **) nosv_get_task_metadata(parent);
+		if (parentMetadataPointer != nullptr) {
+			TaskMetadata *parentMetadata = *parentMetadataPointer;
+			assert(parentMetadata != nullptr);
+
+			_parent = parentMetadata;
+			// We do not use addChild, because when groups are created from the taskiter, they are not ready for execution
+			// We try to prevent having to mess with the parent's wakeup count
+			parentMetadata->increaseRemovalBlockingCount();
+		}
 	}
 
 	static nanos6_task_info_t *getGroupTaskInfo();

@@ -1,7 +1,7 @@
 /*
 	This file is part of NODES and is licensed under the terms contained in the COPYING file.
 
-	Copyright (C) 2021-2023 Barcelona Supercomputing Center (BSC)
+	Copyright (C) 2021-2025 Barcelona Supercomputing Center (BSC)
 */
 
 #include <cassert>
@@ -212,6 +212,7 @@ void TaskFinalization::disposeTask(TaskMetadata *task)
 		}
 
 		if (taskMetadata->isSpawned()) {
+			assert(SpawnFunction::_pendingSpawnedFunctions > 0);
 			SpawnFunction::_pendingSpawnedFunctions--;
 		}
 
@@ -221,7 +222,12 @@ void TaskFinalization::disposeTask(TaskMetadata *task)
 		// If the metadata was allocated locally, free it now
 		if (taskMetadata->isLocallyAllocated()) {
 			size_t metadataSize = taskMetadata->getTaskMetadataSize();
+			// Manually destroy the metadata (safely after getting the info we need)
+			taskMetadata->~TaskMetadata();
 			MemoryAllocator::free(taskMetadata, metadataSize);
+		} else {
+			// Manually destroy the metadata, since it's allocated inside nOS-V
+			taskMetadata->~TaskMetadata();
 		}
 
 		// Destroy the task

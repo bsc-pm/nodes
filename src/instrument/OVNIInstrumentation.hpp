@@ -1,7 +1,7 @@
 /*
 	This file is part of NODES and is licensed under the terms contained in the COPYING and COPYING.LESSER files.
 
-	Copyright (C) 2021-2023 Barcelona Supercomputing Center (BSC)
+	Copyright (C) 2021-2025 Barcelona Supercomputing Center (BSC)
 */
 
 #ifndef OVNI_INSTRUMENTATION_HPP
@@ -14,6 +14,7 @@
 #endif
 
 #include "common/EnvironmentVariable.hpp"
+#include "config/ConfigVariable.hpp"
 
 class Instrument {
 
@@ -50,8 +51,28 @@ public:
 
 	static inline void initializeOvni()
 	{
-		EnvironmentVariable<bool> envvar("NODES_OVNI", false);
-		_enabled = envvar.getValue();
+		ConfigVariable<bool> config("ovni.enabled");
+		_enabled = config.getValue();
+
+		// TODO: Delete this in a future release. Currently kept to adhere to semver
+		EnvironmentVariable<bool> envvar("NODES_OVNI");
+		if (envvar.isPresent()) {
+			_enabled = envvar.getValue();
+			ErrorHandler::warn("Environment variable 'NODES_OVNI' detected - overriding value from the configuration.");
+			ErrorHandler::warn(
+				"The use of NODES_OVNI is deprecated and will be removed in future releases. ",
+				"Please configure ovni in NODES through the nodes.toml file instead."
+			);
+		}
+
+#ifndef ENABLE_OVNI_INSTRUMENTATION
+		if (_enabled) {
+			ErrorHandler::warn(
+				"NODES was built without ovni instrumentation support, but ovni is enabled in the configuration. ",
+				"Traces will not include events from NODES."
+			);
+		}
+#endif
 	}
 
 	static inline void enterRegisterAccesses()

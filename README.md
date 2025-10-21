@@ -1,4 +1,4 @@
-<img src="/docs/nodes-logo-full.png" width=35% height=35%>
+<img src="/docs/logos/nodes-logo-full.png" width=35% height=35%>
 
 # NODES
 
@@ -61,6 +61,10 @@ The configure script also accepts the following options:
 1. `--with-ovni` to specify the prefix of the ovni installation (Optional)
 1. `--with-nodes-clang` to specify the prefix of a CLANG installation with NODES support (Optional)
 
+## Documentation
+
+Further documentation on known limitations and how to run programs with NODES can be found [here](docs/index.md)
+
 ## Contributing
 
 The development of NODES requires contributors to follow these few simple guidelines:
@@ -68,39 +72,3 @@ The development of NODES requires contributors to follow these few simple guidel
 1. C++17
 1. K&R indentation style
 1. Camel case coding style
-
-## Instrumenting with ovni
-
-For ovni to work properly in NODES, the used nOS-V installation must be configured with ovni support as well, with version 1.5.0 minimum.
-Once both nOS-V and NODES are configured with ovni support, nOS-V has to enable its own instrumentation. At the time of writing, this is done as follows:
-
-```sh
-$ export NOSV_CONFIG_OVERRIDE="instrumentation.version=ovni"
-```
-
-By default, in NODES the `ovni` instrumentation is disabled, even when compiling with ovni support. To
-enable instrumenting executions with ovni, set the `NODES_OVNI` environment variable to `1`:
-
-```sh
-$ export NODES_OVNI=1
-```
-
-## Coroutine Support
-
-NODES supports the use of Coroutines provided that a compiler with C++20 support is used.
-To compile with Coroutine support, the `-fcoroutines` flag must be passed, as shown in the example below:
-
-```
-clang++ -std=c++20 -fcoroutines -o test-coroutines.bin test-coroutines.cpp
-```
-
-For more detailed examples on the usage of Coroutines, check our correctness tests in the `tests/correctness/coroutine` subdirectory.
-
-
-## Known Limitations
-
-NODES supports most of the features found in the Nanos6 runtime. However, at the moment, it does not support the following:
-1. Linear-region dependency system
-1. Assert directive
-
-Furthermore, the instrumentation provided differs in the sense that it only provides (1) entry-exit points instrumentation, and (2) instrumentation related to the dependency system. Thus, instrumentation variants such as `profile`, `graph`, and the linter (`lint`) are not available in NODES.
