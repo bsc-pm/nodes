@@ -8,7 +8,9 @@
 #include <cassert>
 #include <mutex>
 
-#include "TaskingAPI.hpp"
+#include <nodes.h>
+
+#include "InnerParallelism.hpp"
 #include "TaskCreation.hpp"
 #include "common/SpinLock.hpp"
 #include "tasks/TaskInfo.hpp"
@@ -16,9 +18,7 @@
 static nanos6_task_info_t _taskloopTaskinfo;
 static nanos6_task_implementation_info_t _taskloopImplementation;
 static nanos6_task_invocation_info_t _taskInvocationInfo = { "Internal NODES" };
-static std::atomic<bool> _registeredTaskloopInfo;
-static SpinLock _registrationLock;
-ConfigVariable<bool> TaskingAPI::_enableInternalTasking("runtime.enable_internal_tasking");
+ConfigVariable<bool> InnerParallelism::_enableInnerParallelism("runtime.enable_inner_parallelism");
 
 struct TaskloopArgs {
 	std::function<void(size_t, size_t)> _function;
@@ -60,64 +60,58 @@ static void duplicateTaskloopArgsBlock(const void *originalArgsBlock, void **arg
 	new ((TaskloopArgs *) *argsBlock) TaskloopArgs(originalArgs);
 }
 
-static inline void registerTaskloopInfoIfNeeded()
+void InnerParallelism::initialize()
 {
-	if (_registeredTaskloopInfo.load(std::memory_order_relaxed))
-		return;
+	// Register taskinfo for the inner taskloop
+	// Since this taskinfo is allocated statically, no need to free it in shutdown
+	nanos6_task_info_t &taskInfo = _taskloopTaskinfo;
+	// Ensure non-explicitely initialized fields are zeroed
+	memset(&taskInfo, 0, sizeof(nanos6_task_info_t));
 
-	{
-		std::lock_guard<SpinLock> guard(_registrationLock);
+	// New task info
+	taskInfo.implementations = &_taskloopImplementation;
 
-		// Re-check after locking
-		if (_registeredTaskloopInfo.load(std::memory_order_relaxed))
-				return;
+	taskInfo.implementation_count = 1;
+	taskInfo.implementations[0].run = runTaskLoop;
+	taskInfo.implementations[0].device_type_id = nanos6_device_t::nanos6_host_device;
+	taskInfo.register_depinfo = nullptr;
+	taskInfo.destroy_args_block = destroyTaskLoop;
+	taskInfo.implementations[0].task_type_label = "Spawned Taskloop";
+	taskInfo.implementations[0].declaration_source = "Internal NODES";
+	taskInfo.implementations[0].get_constraints = nullptr;
+	taskInfo.duplicate_args_block = duplicateTaskloopArgsBlock;
 
-		nanos6_task_info_t &taskInfo = _taskloopTaskinfo;
-		// Ensure non-explicitely initialized fields are zeroed
-		memset(&taskInfo, 0, sizeof(nanos6_task_info_t));
-
-		// New task info
-		taskInfo.implementations = &_taskloopImplementation;
-
-		taskInfo.implementation_count = 1;
-		taskInfo.implementations[0].run = runTaskLoop;
-		taskInfo.implementations[0].device_type_id = nanos6_device_t::nanos6_host_device;
-		taskInfo.register_depinfo = nullptr;
-		taskInfo.destroy_args_block = destroyTaskLoop;
-		taskInfo.implementations[0].task_type_label = "Spawned Taskloop";
-		taskInfo.implementations[0].declaration_source = "Internal NODES";
-		taskInfo.implementations[0].get_constraints = nullptr;
-		taskInfo.duplicate_args_block = duplicateTaskloopArgsBlock;
-
-		// Register the new task info
-		TaskInfo::registerTaskInfo(&taskInfo);
-
-		// Memory order will be given by the lock
-		_registeredTaskloopInfo.store(true, std::memory_order_relaxed);
-	}
+	// Register the new task info
+	TaskInfo::registerTaskInfo(&taskInfo);
 }
 
-void TaskingAPI::taskLoop(
+void InnerParallelism::shutdown()
+{}
+
+void InnerParallelism::taskWait()
+{
+	if (_enableInnerParallelism.getValue() && TaskMetadata::getCurrentTask() != nullptr)
+		nanos6_taskwait(nullptr);
+}
+
+void InnerParallelism::taskLoop(
 	size_t lowerBound,
 	size_t upperBound,
 	size_t grainSize,
 	const std::function<void(size_t, size_t)> &function,
-	const std::function<void()> &completionCallback,
-	bool fromUserCode)
+	const std::function<void()> &completionCallback)
 {
 	if (upperBound == lowerBound)
 		return;
 
 	assert(upperBound > lowerBound);
 
-	if (!_enableInternalTasking.getValue() || TaskMetadata::getCurrentTask() == nullptr) {
+	if (!_enableInnerParallelism.getValue() || TaskMetadata::getCurrentTask() == nullptr) {
 		// Run sequentially
 		function(lowerBound, upperBound);
 		completionCallback();
 		return;
 	}
-
-	registerTaskloopInfoIfNeeded();
 
 	void *task = nullptr;
 	TaskloopArgs *args = nullptr;

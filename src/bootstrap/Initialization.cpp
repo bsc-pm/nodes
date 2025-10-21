@@ -15,6 +15,7 @@
 #include "dependencies/discrete/DependencySystem.hpp"
 #include "hardware/HardwareInfo.hpp"
 #include "instrument/OVNIInstrumentation.hpp"
+#include "system/InnerParallelism.hpp"
 #include "system/SpawnFunction.hpp"
 #include "tasks/TaskInfo.hpp"
 
@@ -53,6 +54,9 @@ void nanos6_init(void)
 
 	// Initialize the dependency system
 	DependencySystem::initialize();
+
+	// Initialize inner parallelism APIs
+	InnerParallelism::initialize();
 }
 
 void nanos6_shutdown(void)
@@ -64,6 +68,9 @@ void nanos6_shutdown(void)
 
 	// Erase spawned function taskinfos (including the spawned main taks wrapper)
 	SpawnFunction::shutdown();
+
+	// Shutdown inner parallelism APIs
+	InnerParallelism::shutdown();
 
 	// Unregister any registered taskinfo from nOS-V
 	TaskInfo::shutdown();

@@ -50,7 +50,7 @@
 
 [runtime]
 	# Allow parallelization of internal NODES code using OmpSs-2
-	enable_internal_tasking = true
+	enable_inner_parallelism = true
 
 # Instrumentation
 [ovni]

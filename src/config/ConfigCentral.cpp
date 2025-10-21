@@ -27,7 +27,7 @@ ConfigCentral::ConfigCentral() :
 	registerOption<bool_t>("taskiter.offload_registration", true);
 
 	// General Runtime
-	registerOption<bool_t>("runtime.enable_internal_tasking", true);
+	registerOption<bool_t>("runtime.enable_inner_parallelism", true);
 
 	// Instrumentation
 	registerOption<bool_t>("ovni.enabled", false);

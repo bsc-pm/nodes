@@ -125,7 +125,7 @@ noinst_HEADERS = \
 	src/system/SpawnFunction.hpp \
 	src/system/TaskCreation.hpp \
 	src/system/TaskFinalization.hpp \
-	src/system/TaskingAPI.hpp \
+	src/system/InnerParallelism.hpp \
 	src/tasks/TaskInfo.hpp \
 	src/tasks/TaskiterChildLoopMetadata.hpp \
 	src/tasks/TaskiterChildMetadata.hpp \
@@ -163,7 +163,7 @@ common_sources = \
 	src/system/TaskBlocking.cpp \
 	src/system/TaskCreation.cpp \
 	src/system/TaskFinalization.cpp \
-	src/system/TaskingAPI.cpp \
+	src/system/InnerParallelism.cpp \
 	src/system/TaskWait.cpp \
 	src/system/VersionAPI.cpp \
 	src/tasks/Task.cpp \

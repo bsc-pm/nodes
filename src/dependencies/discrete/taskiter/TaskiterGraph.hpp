@@ -35,7 +35,7 @@
 #include "dependencies/discrete/taskiter/TaskGroupMetadata.hpp"
 #include "system/SpawnFunction.hpp"
 #include "system/TaskFinalization.hpp"
-#include "system/TaskingAPI.hpp"
+#include "system/InnerParallelism.hpp"
 #include "tasks/TaskiterChildMetadata.hpp"
 #include "tasks/TaskiterChildLoopMetadata.hpp"
 #include "tasks/TaskMetadata.hpp"
@@ -446,7 +446,7 @@ private:
 		// Now, increment for each edge
 		size_t totalNumEdges = boost::num_edges(graph);
 
-		TaskingAPI::taskLoop(0, totalNumEdges, _parallelChunkSize,
+		InnerParallelism::taskLoop(0, totalNumEdges, _parallelChunkSize,
 			[this, visitor, crossIterationVisitor, &graph] (size_t i_start, size_t i_end) {
 			graph_t::edge_iterator ei, eend;
 			boost::property_map<graph_t, boost::edge_name_t>::type edgemap = boost::get(boost::edge_name_t(), graph);
@@ -467,7 +467,7 @@ private:
 
 				ei++;
 			}
-			}, [](){}, false);
+			}, [](){});
 	}
 
 	inline void addDelayedReductionEdges()
@@ -492,7 +492,7 @@ private:
 				TaskFinalization::disposeTask(task);
 		}, true);
 
-		TaskingAPI::taskWait();
+		InnerParallelism::taskWait();
 	}
 
 	class VisitorSetDegreeCross {
@@ -734,10 +734,10 @@ private:
 		}
 
 		increaseAllPredecessorsParallel();
-		TaskingAPI::taskWait();
+		InnerParallelism::taskWait();
 
 		updatePredecessorCountsForAllEdges(_graph);
-		TaskingAPI::taskWait();
+		InnerParallelism::taskWait();
 
 		submitProcessedGraph();
 	}
@@ -764,7 +764,7 @@ private:
 			}
 		}
 
-		TaskingAPI::taskWait();
+		InnerParallelism::taskWait();
 	}
 
 	inline void process()
@@ -807,7 +807,7 @@ private:
 				TaskFinalization::disposeTask(t);
 		}, true);
 
-		TaskingAPI::taskWait();
+		InnerParallelism::taskWait();
 
 		if (_printGraph.getValue()) {
 			std::ofstream dot("g.dot");
@@ -923,10 +923,10 @@ private:
 	inline void forEachParallel(Processor const &fn, bool includeControl = false) const
 	{
 		for (size_t j = 0; j < _tasks.size(); ++j) {
-			TaskingAPI::taskLoop(0, _tasks[j].size(), _parallelChunkSize, [this, fn, j] (size_t i_start, size_t i_end) {
+			InnerParallelism::taskLoop(0, _tasks[j].size(), _parallelChunkSize, [this, fn, j] (size_t i_start, size_t i_end) {
 				for (size_t i = i_start; i < i_end; ++i)
 					fn(_tasks[j][i]->getTask());
-			}, [](){}, false);
+			}, [](){});
 		}
 
 		// This is short, do here
@@ -939,10 +939,10 @@ private:
 	template<typename Processor>
 	inline void forEachReductionParallel(Processor const &fn) const
 	{
-		TaskingAPI::taskLoop(0, _reductions.size(), _parallelChunkSize, [this, fn] (size_t i_start, size_t i_end) {
+		InnerParallelism::taskLoop(0, _reductions.size(), _parallelChunkSize, [this, fn] (size_t i_start, size_t i_end) {
 			for (size_t i = i_start; i < i_end; ++i)
 				fn(_reductions[i]->getReductionInfo());
-		}, [](){}, false);
+		}, [](){});
 	}
 
 public:
@@ -1043,10 +1043,10 @@ public:
 			_numTasks += _groups.size();
 
 			resetAllNodes();
-			TaskingAPI::taskWait();
+			InnerParallelism::taskWait();
 
 			updatePredecessorCountsForAllEdges(_graphProcessed);
-			TaskingAPI::taskWait();
+			InnerParallelism::taskWait();
 
 			submitProcessedGraph();
 		} else {
