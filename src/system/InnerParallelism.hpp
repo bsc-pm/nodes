@@ -11,11 +11,12 @@
 
 #include "config/ConfigVariable.hpp"
 
-// Internal tasking API, set of handlers to use OmpSs-2 from inside NODES
-// without need to pass though the clang compiler.
-// An important note is that the synchronization of the tasks spawned form this APIs to the main
-// program is a responsability of the caller, since they won't get caught by the program's
-// implicit taskwait depending on where they are spawned from.
+// Internal parallelism API, set of handlers to use OmpSs-2 from inside NODES
+// without needing to pass through the clang compiler.
+// IMPORTANT: The synchronization of the tasks spawned from this class to the
+// main program is a responsability of the developer, since the tasks WON'T
+// get caught by the program's implicit taskwait depending on where they are
+// spawned from. Use at your own discretion!
 class InnerParallelism {
 	static ConfigVariable<bool> _enableInnerParallelism;
 
