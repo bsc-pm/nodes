@@ -3,7 +3,7 @@ All notable changes to this project will be documented in this file.
 
 The format of this file is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## Version [1.4.0], Wed Oct 22, 2025
+## Version [1.4.0], Tue Oct 28, 2025
 This version corresponds to the OmpSs-2 2025.11 release. It introduces the `taskiter` construct and the NODES configuration file as well as several bug fixes and general improvements.
 
 ### Added
