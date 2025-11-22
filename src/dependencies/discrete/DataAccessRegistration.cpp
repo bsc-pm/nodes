@@ -325,7 +325,14 @@ namespace DataAccessRegistration {
 		}
 #endif
 
-		// Increase the number of predecessors by two (avoiding races)
+		// Temporarily add two phantom predecessors to the task, to prevent it being scheduled during dependency
+		// registration.
+		// Adding one is not enough, since we perform registration by introducing the access into
+		// the dependency chain (making it visible to other tasks), and later we decide if it blocks current execution,
+		// increasing the number of predecessors. If we only add one, a different thread could satisfy the access
+		// between its insertion in the chain and the increase of predecessors, reaching 0 and scheduling the task
+		// before registration actually finishes.
+		// Later we will remove both phantom predecessors, and check if there are any remaining blockers.
 		task->increasePredecessors(2);
 
 		// This part creates the DataAccesses and inserts it to dependency system
@@ -350,6 +357,7 @@ namespace DataAccessRegistration {
 		}
 #endif
 
+		// Remove phantom predecessors
 		bool ready = task->decreasePredecessors(2);
 
 		// Commutative accesses have to acquire the commutative region
