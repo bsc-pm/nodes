@@ -419,6 +419,7 @@ private:
 		forEachReductionParallel([](ReductionInfo *r) {
 			r->clearOriginalRegisteredAccesses();
 			r->reinitialize();
+			getNodeFromReduction(r)->updateNode();
 		});
 	}
 
@@ -571,7 +572,7 @@ private:
 				r->combine();
 				r->reinitialize();
 
-				TaskiterNode *n = (TaskiterNode *)((TaskiterReductionInfo *) r);
+				TaskiterNode *n = getNodeFromReduction(r);
 				// Release next accesses
 				_graph->applySuccessors(n, _crossIterationBoundary, _satisfyTask, _delayedCancellation);
 			}
@@ -758,6 +759,7 @@ private:
 		// And for control tasks
 		for (TaskiterNode *node : _controlTasks) {
 			TaskMetadata *t = node->getTask();
+			assert(!t->getGroup());
 			if (t->decreasePredecessors()) {
 				if (int err = nosv_submit(t->getTaskHandle(), NOSV_SUBMIT_UNLOCKED))
 					ErrorHandler::fail("nosv_submit failed: ", nosv_get_error_string(err));
@@ -1121,6 +1123,11 @@ public:
 				cancelWhileProcessing();
 			}
 		}
+	}
+
+	static inline TaskiterNode *getNodeFromReduction(ReductionInfo *r)
+	{
+		return (TaskiterNode *)((TaskiterReductionInfo *) r);
 	}
 
 	static inline TaskiterNode *getNodeFromTask(TaskMetadata *task)

@@ -108,7 +108,7 @@ class TaskiterNode {
 		_preferredOutCrossIteration = crossIteration;
 	}
 
-	TaskMetadata *getTask()
+	TaskMetadata *getTask() const
 	{
 		return std::visit(overloaded {
 			[](auto) { return (TaskMetadata *) nullptr; },
@@ -116,7 +116,7 @@ class TaskiterNode {
 		}, _variant);
 	}
 
-	ReductionInfo *getReductionInfo()
+	ReductionInfo *getReductionInfo() const
 	{
 		return std::visit(overloaded {
 			[](auto) { return (ReductionInfo *) nullptr; },

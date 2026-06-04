@@ -87,7 +87,7 @@ public:
 			const bool isCoroutine = taskInfo->coro_handle_idx != -1;
 
 			if (taskMetadata->hasReduction()) {
-				taskMetadata->setAffinity(cpuId, NOSV_AFFINITY_LEVEL_CPU, NOSV_AFFINITY_TYPE_STRICT);
+				taskMetadata->setAffinity(nosv_get_current_system_cpu(), NOSV_AFFINITY_LEVEL_CPU, NOSV_AFFINITY_TYPE_STRICT);
 				nosv_set_task_affinity(task, taskMetadata->getAffinity());
 			}
 
