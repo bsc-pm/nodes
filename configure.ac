@@ -7,7 +7,7 @@
 
 # NODES Version and Copyright
 
-m4_define([nodes_version], [1.4.0])
+m4_define([nodes_version], [1.5.0])
 m4_define([nodes_license], ["GPL3"])
 m4_define([nodes_copyright], ["2021-2026 Barcelona Supercomputing Center (BSC)"])
 
