@@ -1,7 +1,7 @@
 /*
 	This file is part of NODES and is licensed under the terms contained in the COPYING file.
 
-	Copyright (C) 2021-2023 Barcelona Supercomputing Center (BSC)
+	Copyright (C) 2021-2026 Barcelona Supercomputing Center (BSC)
 */
 
 #ifndef NODES_DEBUG_H
@@ -30,6 +30,15 @@ long nanos6_get_current_system_cpu(void);
 //! call to this function originated that starts from 0 up to
 //! nanos6_get_num_cpus() - 1
 unsigned int nanos6_get_current_virtual_cpu(void);
+
+//! \brief Get the runtime version string
+char const *nodes_get_runtime_version(void);
+
+//! \brief Get the runtime copyright string
+char const *nodes_get_runtime_copyright(void);
+
+//! \brief Get the runtime license identifier
+char const *nodes_get_runtime_license(void);
 
 #ifdef __cplusplus
 }
