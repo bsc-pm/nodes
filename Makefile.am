@@ -1,6 +1,6 @@
 #	This file is part of NODES and is licensed under the terms contained in the COPYING file.
 #
-#	Copyright (C) 2021-2025 Barcelona Supercomputing Center (BSC)
+#	Copyright (C) 2021-2026 Barcelona Supercomputing Center (BSC)
 
 ACLOCAL_AMFLAGS = -I m4
 
@@ -10,7 +10,7 @@ AM_CFLAGS   = -I$(srcdir)/api -I$(top_srcdir)/src -I$(builddir)/src
 AM_LDFLAGS  = $(asan_LDFLAGS) $(PTHREAD_CFLAGS) $(PTHREAD_LIBS) $(nosv_LIBS) $(BOOST_LDFLAGS) $(ovni_LIBS)
 AM_LIBS     = -lrt -lpthread -lnosv
 
-SUBDIRS = . tests
+SUBDIRS = . tests commands
 
 # See info page of libtool "Updating version info"
 lib_current = 0
@@ -159,11 +159,12 @@ common_sources = \
 	src/hardware/HardwareInfo.cpp \
 	src/system/DebugAPI.cpp \
 	src/system/EventsAPI.cpp \
+	src/system/InnerParallelism.cpp \
+	src/system/RuntimeInfoAPI.cpp \
 	src/system/SpawnFunction.cpp \
 	src/system/TaskBlocking.cpp \
 	src/system/TaskCreation.cpp \
 	src/system/TaskFinalization.cpp \
-	src/system/InnerParallelism.cpp \
 	src/system/TaskWait.cpp \
 	src/system/VersionAPI.cpp \
 	src/tasks/Task.cpp \

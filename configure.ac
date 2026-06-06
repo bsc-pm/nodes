@@ -3,13 +3,17 @@
 
 #	This file is part of NODES and is licensed under the terms contained in the COPYING file.
 #
-#	Copyright (C) 2021-2025 Barcelona Supercomputing Center (BSC)
+#	Copyright (C) 2021-2026 Barcelona Supercomputing Center (BSC)
 
 # NODES Version and Copyright
 
 m4_define([nodes_version], [1.4.0])
 m4_define([nodes_license], ["GPL3"])
-m4_define([nodes_copyright], ["2021 Barcelona Supercomputing Center (BSC)"])
+m4_define([nodes_copyright], ["2021-2026 Barcelona Supercomputing Center (BSC)"])
+
+AC_SUBST([NODES_VERSION], [nodes_version])
+AC_SUBST([NODES_LICENSE], [nodes_license])
+AC_SUBST([NODES_COPYRIGHT], [nodes_copyright])
 
 AC_PREREQ([2.69])
 AC_INIT([NODES], [nodes_version], [antoni.navarro@bsc.es])
@@ -62,7 +66,26 @@ AC_CHECK_OVNI
 AC_CHECK_HEADER_STDBOOL
 AC_TYPE_SIZE_T
 
-AC_CONFIG_FILES([Makefile tests/Makefile])
+# Obtain runtime commit info at configure time
+AC_MSG_CHECKING([for commit hash])
+GIT_COMMIT=$(git rev-parse --short HEAD 2>/dev/null)
+AS_IF([test -z "$GIT_COMMIT"],
+	[GIT_COMMIT="Unknown commit"
+	AC_MSG_RESULT([not found])],
+	[AC_MSG_RESULT([$GIT_COMMIT])])
+AC_DEFINE_UNQUOTED([GIT_COMMIT], ["$GIT_COMMIT"], [Git commit hash])
+AC_SUBST([GIT_COMMIT])
+
+AC_MSG_CHECKING([for commit date])
+GIT_DATE=$(git show -s --format='%ci' HEAD 2>/dev/null)
+AS_IF([test -z "$GIT_DATE"],
+	[GIT_DATE="Unknown date"
+	AC_MSG_RESULT([not found])],
+	[AC_MSG_RESULT([$GIT_DATE])])
+AC_DEFINE_UNQUOTED([GIT_DATE], ["$GIT_DATE"], [Git commit date])
+AC_SUBST([GIT_DATE])
+
+AC_CONFIG_FILES([Makefile tests/Makefile commands/Makefile])
 AC_OUTPUT
 
 if test x"${ac_have_nodes_clang}" = x"no" ; then
